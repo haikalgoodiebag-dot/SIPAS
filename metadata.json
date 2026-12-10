@@ -1,0 +1,6 @@
+{
+  "name": "SIPAS DISPERSIP",
+  "description": "Sistem Peminjaman Aset Dinas Perpustakaan dan Kearsipan Kota Banjarmasin",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
