@@ -473,7 +473,9 @@ export async function verifyTtePublic(params: {
 
 export async function fetchAssets(): Promise<AssetItem[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'assets'), limit(100)));
+    const snap = await getDocs(
+      query(collection(db, 'assets'), where('tersedia', 'in', [true, false]), limit(100))
+    );
     return snap.docs
       .map((d) => {
         const data = d.data() as Record<string, unknown>;

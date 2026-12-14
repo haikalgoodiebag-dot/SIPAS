@@ -547,7 +547,7 @@ service cloud.firestore {
     // BMD Assets Inventory
     match /assets/{assetId} {
       allow get: if isValidId(assetId) && isActiveUser();
-      allow list: if isActiveUser() && resource.data.tersedia is bool;
+      allow list: if isActiveUser() && resource.data.tersedia in [true, false];
       allow create: if isAdmin() &&
         isValidId(assetId) &&
         isValidAsset(incoming()) &&
