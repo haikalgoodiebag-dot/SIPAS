@@ -12,7 +12,7 @@ import {
   toggleAssetAvailabilityAdmin,
   updateUserAdmin,
 } from '../services/firestoreService';
-import { seedInitialSipasData } from '../services/seedData';
+import { seedInitialSipasData, seedSampleAssetsOnly } from '../services/seedData';
 import type { AssetItem, AuthUser, LoanRequest, PublicUserOption, UserRole } from '../types';
 import { OfficialKopSurat } from './OfficialCrest';
 
@@ -216,6 +216,263 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ requests, onSelectRequ
             )}
           </tbody>
         </table>
+      </div>
+    </div>
+  );
+};
+
+interface AssetsCatalogViewProps {
+  user: AuthUser;
+  assets: AssetItem[];
+  onAssetsChanged: () => void;
+}
+
+export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, assets, onAssetsChanged }) => {
+  const canManageAssets =
+    user.role === 'admin' || user.trueRole === 'admin' || user.role === 'pengurus_barang';
+  const [seedingSample, setSeedingSample] = useState(false);
+  const [submittingAsset, setSubmittingAsset] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [newAsset, setNewAsset] = useState({
+    nama: '',
+    spesifikasi: '',
+    nibar: '',
+    jumlahTotal: 1,
+    kondisiDefault: 'Baik' as 'Baik' | 'Kurang Baik',
+    kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
+    lokasiPenyimpanan: 'Gedung Depo Arsip',
+  });
+
+  const handleLoadSampleAssets = async () => {
+    setErr('');
+    setMsg('');
+    setSeedingSample(true);
+    try {
+      const added = await seedSampleAssetsOnly(assets);
+      setMsg(
+        added > 0
+          ? `${added} contoh aset BMD resmi berhasil ditambahkan ke Firestore untuk bahan percobaan.`
+          : 'Seluruh 10 contoh aset BMD sudah tersedia di Firestore.'
+      );
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal memuat contoh data aset BMD.');
+    } finally {
+      setSeedingSample(false);
+    }
+  };
+
+  const handleToggleAsset = async (asset: AssetItem) => {
+    setErr('');
+    setMsg('');
+    try {
+      await toggleAssetAvailabilityAdmin(asset);
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal memperbarui status ketersediaan aset.');
+    }
+  };
+
+  const handleCreateAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
+    setSubmittingAsset(true);
+    try {
+      await createAssetAdmin(newAsset);
+      setNewAsset({
+        nama: '',
+        spesifikasi: '',
+        nibar: '',
+        jumlahTotal: 1,
+        kondisiDefault: 'Baik',
+        kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
+        lokasiPenyimpanan: 'Gedung Depo Arsip',
+      });
+      setMsg('Aset BMD baru berhasil ditambahkan ke inventaris Firestore.');
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal menambahkan aset baru.');
+    } finally {
+      setSubmittingAsset(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold text-[#0F294A]">
+            Inventaris Fasilitas &amp; Aset BMD ({assets.length} Item)
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Daftar barang dan fasilitas kantor milik Dinas Perpustakaan dan Kearsipan Kota Banjarmasin yang dapat
+            diajukan pada Formulir 1.
+          </p>
+        </div>
+
+        {assets.length < 10 && (
+          <button
+            type="button"
+            disabled={seedingSample}
+            onClick={() => void handleLoadSampleAssets()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{seedingSample ? 'Memuat Contoh Aset...' : 'Muat 10 Contoh Data Aset BMD (Percobaan)'}</span>
+          </button>
+        )}
+      </div>
+
+      {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900">{msg}</div>}
+      {err && <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">{err}</div>}
+
+      <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
+        <div className="overflow-x-auto border border-slate-200 rounded-md">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                <th className="py-2.5 px-3 font-semibold">Nama &amp; Spesifikasi Aset</th>
+                <th className="py-2.5 px-3 font-semibold">NIBAR e-BMD</th>
+                <th className="py-2.5 px-3 font-semibold">Stok</th>
+                <th className="py-2.5 px-3 font-semibold">Kondisi</th>
+                <th className="py-2.5 px-3 font-semibold">Lokasi Penyimpanan</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {assets.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    Belum ada data aset di Firestore. Klik tombol{' '}
+                    <strong>&ldquo;Muat 10 Contoh Data Aset BMD (Percobaan)&rdquo;</strong> di atas untuk mengisi
+                    inventaris contoh.
+                  </td>
+                </tr>
+              ) : (
+                assets.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-slate-900">{a.nama}</div>
+                      <div className="text-slate-500">
+                        [{a.kategori}] {a.spesifikasi}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
+                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{a.kondisiDefault}</td>
+                    <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {canManageAssets ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleAsset(a)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                            a.tersedia
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-red-50 text-red-700 border border-red-200'
+                          }`}
+                        >
+                          {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-block px-2.5 py-1 text-xs font-semibold rounded ${
+                            a.tersedia
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-red-50 text-red-700 border border-red-200'
+                          }`}
+                        >
+                          {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {canManageAssets && (
+          <form onSubmit={handleCreateAsset} className="bg-slate-50 border border-slate-200 rounded-md p-4 space-y-3">
+            <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <PackagePlus className="w-4 h-4" />
+              <span>Tambah Aset BMD Baru (Khusus Pengurus Barang &amp; Administrator)</span>
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Nama Aset / Fasilitas"
+                value={newAsset.nama}
+                onChange={(e) => setNewAsset({ ...newAsset, nama: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Spesifikasi Ringkas"
+                value={newAsset.spesifikasi}
+                onChange={(e) => setNewAsset({ ...newAsset, spesifikasi: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              />
+              <input
+                type="text"
+                required
+                placeholder="NIBAR e-BMD"
+                value={newAsset.nibar}
+                onChange={(e) => setNewAsset({ ...newAsset, nibar: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
+              />
+              <select
+                value={newAsset.kategori}
+                onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              >
+                {JENIS_FASILITAS_LIST.map((kat) => (
+                  <option key={kat} value={kat}>
+                    {kat}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min={1}
+                required
+                placeholder="Jumlah Total"
+                value={newAsset.jumlahTotal}
+                onChange={(e) => setNewAsset({ ...newAsset, jumlahTotal: Math.max(1, Number(e.target.value || 1)) })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
+              />
+              <input
+                type="text"
+                placeholder="Lokasi Penyimpanan"
+                value={newAsset.lokasiPenyimpanan}
+                onChange={(e) => setNewAsset({ ...newAsset, lokasiPenyimpanan: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              />
+              <select
+                value={newAsset.kondisiDefault}
+                onChange={(e) => setNewAsset({ ...newAsset, kondisiDefault: e.target.value as 'Baik' | 'Kurang Baik' })}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              >
+                <option value="Baik">Kondisi: Baik</option>
+                <option value="Kurang Baik">Kondisi: Kurang Baik</option>
+              </select>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submittingAsset}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded cursor-pointer disabled:opacity-60"
+              >
+                {submittingAsset ? 'Menyimpan...' : 'Tambah Aset ke Daftar'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -555,7 +812,33 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       {/* Kelola Daftar Aset BMD */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
-        <h3 className="text-sm font-bold text-[#0F294A]">Daftar Aset &amp; Fasilitas Kantor BMD ({assets.length} Item)</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#0F294A]">Daftar Aset &amp; Fasilitas Kantor BMD ({assets.length} Item)</h3>
+          {assets.length < 10 && (
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={async () => {
+                setErr('');
+                setMsg('');
+                setSeeding(true);
+                try {
+                  const added = await seedSampleAssetsOnly(assets);
+                  setMsg(`${added} contoh aset BMD berhasil dimuat ke Firestore.`);
+                  onAssetsChanged();
+                } catch (e) {
+                  setErr(e instanceof Error ? e.message : 'Gagal memuat contoh aset BMD.');
+                } finally {
+                  setSeeding(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Muat 10 Contoh Data Aset</span>
+            </button>
+          )}
+        </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-md">
           <table className="w-full text-left border-collapse text-xs">

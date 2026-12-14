@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Send } from 'lucide-react';
 import { formatTanggalIndonesia, PERNYATAAN_KOMITMEN_F1 } from '../constants/officialData';
 import { createLoanRequest, updateFormulir1 } from '../services/firestoreService';
+import { DEFAULT_SAMPLE_ASSETS } from '../services/seedData';
 import type { AssetItem, AuthUser, Formulir1Data, LoanRequest } from '../types';
 import { checkScheduleConflictFromLists } from '../utils/slaAndTte';
 import { FormPrintPreviewModal, PrintableFormulir1 } from './PrintableForms';
@@ -14,6 +15,8 @@ interface Formulir1ViewProps {
   request?: LoanRequest | null;
   onSaved: (updated: LoanRequest) => void;
   onCancelCreate?: () => void;
+  onSeedSampleAssets?: () => Promise<void>;
+  seedingAssets?: boolean;
 }
 
 function toDatetimeLocalValue(iso?: string): string {
@@ -43,7 +46,10 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   request,
   onSaved,
   onCancelCreate,
+  onSeedSampleAssets,
+  seedingAssets = false,
 }) => {
+  const selectableAssets = assets.length > 0 ? assets : DEFAULT_SAMPLE_ASSETS;
   const isNew = !request;
   const canEdit =
     isNew ||
@@ -103,7 +109,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     }
     const timer = setTimeout(() => {
       const res = checkScheduleConflictFromLists(
-        assets,
+        selectableAssets,
         requests,
         barang.assetId || undefined,
         barang.namaSpesifikasiBarang,
@@ -118,7 +124,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     return () => clearTimeout(timer);
   }, [
     canEdit,
-    assets,
+    selectableAssets,
     requests,
     barang.assetId,
     barang.namaSpesifikasiBarang,
@@ -133,7 +139,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       setBarang((prev) => ({ ...prev, assetId: '' }));
       return;
     }
-    const asset = assets.find((a) => a.id === assetId);
+    const asset = selectableAssets.find((a) => a.id === assetId);
     if (!asset) return;
     setBarang((prev) => ({
       ...prev,
@@ -389,23 +395,41 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
             </p>
 
             {canEdit && (
-              <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5">
-                <label className="block text-xs font-semibold text-[#0F294A] mb-1.5">
-                  Pilih dari 10 Jenis Fasilitas Aset Resmi (atau isi manual pada kolom di bawah)
-                </label>
+              <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[#0F294A]">
+                    Pilih dari 10 Jenis Fasilitas Aset Resmi (atau isi manual pada kolom di bawah)
+                  </label>
+                  {assets.length === 0 && onSeedSampleAssets && (
+                    <button
+                      type="button"
+                      disabled={seedingAssets}
+                      onClick={() => void onSeedSampleAssets()}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded cursor-pointer disabled:opacity-60"
+                    >
+                      {seedingAssets ? 'Menyimpan...' : 'Simpan 10 Contoh Aset ke Database'}
+                    </button>
+                  )}
+                </div>
                 <select
                   value={barang.assetId}
                   onChange={(e) => handleSelectAssetPreset(e.target.value)}
                   className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md"
                 >
                   <option value="">-- Input Manual atau Pilih Jenis Fasilitas --</option>
-                  {assets.map((a) => (
+                  {selectableAssets.map((a) => (
                     <option key={a.id} value={a.id} disabled={!a.tersedia}>
                       [{a.kategori}] {a.nama} &middot; NIBAR {a.nibar} &middot; Stok: {a.jumlahTotal} unit{' '}
                       {!a.tersedia ? '(Nonaktif)' : ''}
                     </option>
                   ))}
                 </select>
+                {assets.length === 0 && (
+                  <p className="text-[11px] text-slate-500">
+                    10 contoh aset percobaan sudah siap dipilih; saat permohonan diajukan, daftar contoh aset otomatis
+                    tersimpan ke Firestore.
+                  </p>
+                )}
               </div>
             )}
 

@@ -26,13 +26,13 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/firestoreService';
-import { seedInitialSipasData } from '../services/seedData';
+import { seedInitialSipasData, seedSampleAssetsOnly } from '../services/seedData';
 import type { ActivityLogEntry, AppNotification, AssetItem, AuthUser, LoanRequest, UserRole } from '../types';
 import { Formulir1View } from './Formulir1View';
 import { Formulir2View } from './Formulir2View';
 import { Formulir3View } from './Formulir3View';
 import { Formulir4View } from './Formulir4View';
-import { AdminPanelView, ReportsView } from './ReportsAndAdminView';
+import { AdminPanelView, AssetsCatalogView, ReportsView } from './ReportsAndAdminView';
 
 interface WorkspaceDashboardProps {
   user: AuthUser;
@@ -43,7 +43,7 @@ interface WorkspaceDashboardProps {
   onSwitchSimulatedRole?: (role: UserRole, bidang?: string) => void;
 }
 
-type MainSection = 'requests' | 'reports' | 'admin';
+type MainSection = 'requests' | 'assets' | 'reports' | 'admin';
 type FormTab = 'f1' | 'f2' | 'f3' | 'f4' | 'log';
 
 export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
@@ -223,6 +223,24 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     }
   };
 
+  const handleSeedSampleAssets = async () => {
+    setSeedingInitial(true);
+    setError('');
+    try {
+      const added = await seedSampleAssetsOnly(assets);
+      setActionNotice(
+        added > 0
+          ? `${added} contoh aset BMD resmi berhasil dimuat ke Firestore untuk bahan percobaan.`
+          : 'Seluruh 10 contoh aset BMD sudah tersedia di Firestore.'
+      );
+      await fetchAllWorkspaceData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat contoh data aset BMD ke Firestore.');
+    } finally {
+      setSeedingInitial(false);
+    }
+  };
+
   const slaBreaches = requests.filter(
     (r) =>
       r.sla?.melewati1HariKerja &&
@@ -268,6 +286,15 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 }`}
               >
                 Permohonan Aset
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('assets')}
+                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A] ${
+                  section === 'assets' ? 'text-[#0F294A] font-semibold underline underline-offset-4' : ''
+                }`}
+              >
+                Daftar Aset BMD ({assets.length})
               </button>
               <button
                 type="button"
@@ -413,6 +440,13 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSection('assets')}
+            className={`whitespace-nowrap shrink-0 ${section === 'assets' ? 'text-[#0F294A] font-bold' : ''}`}
+          >
+            Aset BMD ({assets.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setSection('reports')}
             className={`whitespace-nowrap shrink-0 ${section === 'reports' ? 'text-[#0F294A] font-bold' : ''}`}
           >
@@ -526,22 +560,40 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {isActualAdmin && !loading && assets.length === 0 && (
+        {!loading && assets.length === 0 && (
           <div className="no-print mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="text-blue-950">
-              <p className="font-bold">Database Firestore Terhubung (Belum Ada Data Awal)</p>
+              <p className="font-bold">
+                {isActualAdmin
+                  ? 'Database Firestore Terhubung (Belum Ada Data Awal)'
+                  : 'Inventaris Aset BMD di Firestore Masih Kosong'}
+              </p>
               <p className="mt-0.5 text-blue-900">
-                Muat 10 jenis aset BMD resmi, 4 contoh permohonan, notifikasi, dan arsip TTE verifikasi ke Firestore.
+                {isActualAdmin
+                  ? 'Muat 10 jenis aset BMD resmi, 4 contoh permohonan, notifikasi, dan arsip TTE verifikasi ke Firestore.'
+                  : 'Muat 10 contoh data aset BMD resmi (kendaraan, laptop, proyektor, aula, dll.) untuk bahan percobaan pengajuan.'}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={seedingInitial}
-              onClick={() => void handleSeedInitialData()}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {seedingInitial ? 'Memuat Data Awal...' : 'Muat Data Awal (10 Aset BMD & Contoh)'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={seedingInitial}
+                onClick={() => void handleSeedSampleAssets()}
+                className="px-3.5 py-2 text-xs font-semibold text-[#0F294A] bg-white hover:bg-slate-100 border border-blue-300 disabled:opacity-60 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                {seedingInitial ? 'Memuat Aset...' : 'Muat 10 Contoh Aset BMD'}
+              </button>
+              {isActualAdmin && (
+                <button
+                  type="button"
+                  disabled={seedingInitial}
+                  onClick={() => void handleSeedInitialData()}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md whitespace-nowrap cursor-pointer"
+                >
+                  {seedingInitial ? 'Memuat Data Awal...' : 'Muat Lengkap (+ Contoh Berkas)'}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -565,7 +617,13 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </div>
         )}
 
-        {section === 'reports' ? (
+        {section === 'assets' ? (
+          <AssetsCatalogView
+            user={user}
+            assets={assets}
+            onAssetsChanged={() => void fetchAllWorkspaceData()}
+          />
+        ) : section === 'reports' ? (
           <ReportsView
             requests={requests}
             onSelectRequest={(r) => openRequestInContext(r)}
@@ -596,6 +654,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               requests={requests}
               onSaved={(created) => void handleRequestUpdated(created)}
               onCancelCreate={() => setCreatingNew(false)}
+              onSeedSampleAssets={handleSeedSampleAssets}
+              seedingAssets={seedingInitial}
             />
           </div>
         ) : selectedRequest ? (
@@ -724,6 +784,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 requests={requests}
                 request={selectedRequest}
                 onSaved={(updated) => void handleRequestUpdated(updated)}
+                onSeedSampleAssets={handleSeedSampleAssets}
+                seedingAssets={seedingInitial}
               />
             )}
             {activeTab === 'f2' && (

@@ -55,6 +55,7 @@ import {
   enrichWithSla,
   toRomanMonth,
 } from '../utils/slaAndTte';
+import { seedSampleAssetsOnly } from './seedData';
 
 function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) {
@@ -737,6 +738,10 @@ export async function createLoanRequest(
     throw new Error(conflict.message);
   }
 
+  if (f1.barang.assetId && /^ast_\d{2}$/.test(f1.barang.assetId) && !assets.some((a) => a.id === f1.barang.assetId)) {
+    await seedSampleAssetsOnly(assets);
+  }
+
   const now = new Date();
   const seq = currentRequests.length + 1;
   const nomorPermohonan = `${String(seq).padStart(3, '0')}/PINJAM/${toRomanMonth(now.getMonth() + 1)}/${now.getFullYear()}`;
@@ -813,6 +818,10 @@ export async function updateFormulir1(
   );
   if (conflict.conflict) {
     throw new Error(conflict.message);
+  }
+
+  if (f1.barang.assetId && /^ast_\d{2}$/.test(f1.barang.assetId) && !assets.some((a) => a.id === f1.barang.assetId)) {
+    await seedSampleAssetsOnly(assets);
   }
 
   const wasReturned = existingReq.status === 'Dikembalikan untuk Dilengkapi';

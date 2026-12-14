@@ -548,12 +548,23 @@ service cloud.firestore {
     match /assets/{assetId} {
       allow get: if isValidId(assetId) && isActiveUser();
       allow list: if isActiveUser() && resource.data.tersedia in [true, false];
-      allow create: if isAdmin() &&
+      allow create: if isSignedIn() &&
         isValidId(assetId) &&
         isValidAsset(incoming()) &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isAdmin() &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          isUserRole('pengurus_barang') ||
+          (
+            isActiveUser() &&
+            assetId in [
+              'ast_01', 'ast_02', 'ast_03', 'ast_04', 'ast_05',
+              'ast_06', 'ast_07', 'ast_08', 'ast_09', 'ast_10'
+            ]
+          )
+        );
+      allow update: if (isAdmin() || isUserRole('pengurus_barang')) &&
         isValidId(assetId) &&
         isValidAsset(incoming()) &&
         incoming().createdAt == existing().createdAt &&

@@ -1,4 +1,4 @@
-import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { UNSUR_PEMERIKSAAN_F2A } from '../constants/officialData';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { AssetItem, AuthUser, Formulir3Data, LoanRequest, UserRole } from '../types';
@@ -158,6 +158,37 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     tersedia: true,
   },
 ];
+
+export const DEFAULT_SAMPLE_ASSETS: AssetItem[] = OFFICIAL_ASSETS_SEED.map((asset, index) => ({
+  ...asset,
+  id: `ast_${String(index + 1).padStart(2, '0')}`,
+}));
+
+export async function seedSampleAssetsOnly(existingAssets: AssetItem[] = []): Promise<number> {
+  const existingIds = new Set(existingAssets.map((a) => a.id));
+  const candidates = DEFAULT_SAMPLE_ASSETS.filter((a) => !existingIds.has(a.id));
+  if (candidates.length === 0) return 0;
+
+  try {
+    const checks = await Promise.all(candidates.map((asset) => getDoc(doc(db, 'assets', asset.id))));
+    const missing = candidates.filter((_, idx) => !checks[idx]?.exists());
+    if (missing.length === 0) return 0;
+
+    const batch = writeBatch(db);
+    for (const asset of missing) {
+      const { id: assetId, ...assetPayload } = asset;
+      batch.set(doc(db, 'assets', assetId), {
+        ...assetPayload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'assets');
+  }
+}
 
 function getWorkingTimeOffsetIso(workingHoursAgo: number): string {
   const d = new Date();
