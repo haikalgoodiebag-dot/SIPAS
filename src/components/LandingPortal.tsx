@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ALUR_RESMI_TAHAPAN, BOOTSTRAP_ADMIN_EMAIL, OFFICIAL_ROLE_DIRECTORY } from '../constants/officialData';
 import type { PublicPortalSummary, PublicUserOption } from '../types';
+import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { BanjarmasinCrestSvg } from './OfficialCrest';
 
 interface LandingPortalProps {
@@ -183,6 +184,8 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
           </div>
         </div>
       </header>
+
+      <LiveDateTimeTicker />
 
       {/* External Database Status Banner */}
       {summary && summary.demoMode ? (

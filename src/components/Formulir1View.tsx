@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Search, Send, X } from 'lucide-react';
 import { formatTanggalIndonesia, PERNYATAAN_KOMITMEN_F1 } from '../constants/officialData';
 import { createLoanRequest, updateFormulir1 } from '../services/firestoreService';
 import { DEFAULT_SAMPLE_ASSETS } from '../services/seedData';
@@ -89,6 +89,23 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [printVariant, setPrintVariant] = useState<'filled' | 'blank'>(isNew ? 'blank' : 'filled');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [assetSearch, setAssetSearch] = useState('');
+  const [assetCategoryFilter, setAssetCategoryFilter] = useState('ALL');
+
+  const assetCategories = useMemo(
+    () => Array.from(new Set(selectableAssets.map((a) => a.kategori).filter(Boolean))),
+    [selectableAssets]
+  );
+
+  const filteredSelectableAssets = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    return selectableAssets.filter((a) => {
+      if (assetCategoryFilter !== 'ALL' && a.kategori !== assetCategoryFilter) return false;
+      if (!q) return true;
+      const hay = `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [selectableAssets, assetSearch, assetCategoryFilter]);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
@@ -395,35 +412,138 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
             </p>
 
             {canEdit && (
-              <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2">
+              <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-[#0F294A]">
-                    Pilih dari 10 Jenis Fasilitas Aset Resmi (atau isi manual pada kolom di bawah)
-                  </label>
-                  {assets.length === 0 && onSeedSampleAssets && (
-                    <button
-                      type="button"
-                      disabled={seedingAssets}
-                      onClick={() => void onSeedSampleAssets()}
-                      className="px-2.5 py-1 text-[11px] font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded cursor-pointer disabled:opacity-60"
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0F294A]">
+                      Cari &amp; Pilih Fasilitas Aset BMD Resmi (atau isi manual pada kolom di bawah)
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Menampilkan {filteredSelectableAssets.length} dari {selectableAssets.length} aset terdaftar.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {barang.assetId && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectAssetPreset('')}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded cursor-pointer"
+                      >
+                        Beralih ke Input Manual
+                      </button>
+                    )}
+                    {assets.length === 0 && onSeedSampleAssets && (
+                      <button
+                        type="button"
+                        disabled={seedingAssets}
+                        onClick={() => void onSeedSampleAssets()}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded cursor-pointer disabled:opacity-60"
+                      >
+                        {seedingAssets ? 'Menyimpan...' : 'Simpan 10 Contoh Aset ke Database'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Search & Category Filter Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="relative sm:col-span-8">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={assetSearch}
+                      onChange={(e) => setAssetSearch(e.target.value)}
+                      placeholder="Cari nama barang, NIBAR, spesifikasi, atau lokasi..."
+                      aria-label="Cari aset BMD"
+                      className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+                    />
+                    {assetSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAssetSearch('')}
+                        aria-label="Hapus kata kunci pencarian aset"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="sm:col-span-4">
+                    <select
+                      value={assetCategoryFilter}
+                      onChange={(e) => setAssetCategoryFilter(e.target.value)}
+                      aria-label="Filter kategori aset"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md"
                     >
-                      {seedingAssets ? 'Menyimpan...' : 'Simpan 10 Contoh Aset ke Database'}
-                    </button>
+                      <option value="ALL">Semua Kategori ({selectableAssets.length})</option>
+                      {assetCategories.map((kat) => (
+                        <option key={kat} value={kat}>
+                          {kat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Interactive Search Results List */}
+                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-md bg-white divide-y divide-slate-100">
+                  {filteredSelectableAssets.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-500">
+                      Tidak ada aset yang cocok dengan pencarian &ldquo;{assetSearch}&rdquo;. Anda dapat mengubah kata
+                      kunci atau langsung mengetik rincian barang secara manual di bawah.
+                    </div>
+                  ) : (
+                    filteredSelectableAssets.map((a) => {
+                      const isSelected = barang.assetId === a.id;
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          disabled={!a.tersedia}
+                          onClick={() => handleSelectAssetPreset(a.id)}
+                          className={`w-full text-left px-3.5 py-2.5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                            !a.tersedia
+                              ? 'bg-slate-50 text-slate-400 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-blue-50/90 border-l-4 border-l-[#0F294A] cursor-pointer'
+                                : 'hover:bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#0F294A]">{a.nama}</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                {a.kategori}
+                              </span>
+                              {isSelected && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0F294A] text-white">
+                                  Dipilih
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-600 mt-0.5 truncate">{a.spesifikasi}</p>
+                            <p className="text-[11px] font-mono text-slate-500 mt-0.5">
+                              NIBAR {a.nibar} &middot; Lokasi: {a.lokasiPenyimpanan}
+                            </p>
+                          </div>
+                          <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1 text-[11px]">
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              Stok: {a.jumlahTotal} unit
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                a.tersedia ? 'text-emerald-700' : 'text-red-600'
+                              }`}
+                            >
+                              {a.tersedia ? 'Tersedia' : 'Nonaktif'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })
                   )}
                 </div>
-                <select
-                  value={barang.assetId}
-                  onChange={(e) => handleSelectAssetPreset(e.target.value)}
-                  className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md"
-                >
-                  <option value="">-- Input Manual atau Pilih Jenis Fasilitas --</option>
-                  {selectableAssets.map((a) => (
-                    <option key={a.id} value={a.id} disabled={!a.tersedia}>
-                      [{a.kategori}] {a.nama} &middot; NIBAR {a.nibar} &middot; Stok: {a.jumlahTotal} unit{' '}
-                      {!a.tersedia ? '(Nonaktif)' : ''}
-                    </option>
-                  ))}
-                </select>
+
                 {assets.length === 0 && (
                   <p className="text-[11px] text-slate-500">
                     10 contoh aset percobaan sudah siap dipilih; saat permohonan diajukan, daftar contoh aset otomatis

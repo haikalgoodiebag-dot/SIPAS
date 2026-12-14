@@ -32,6 +32,7 @@ import { Formulir1View } from './Formulir1View';
 import { Formulir2View } from './Formulir2View';
 import { Formulir3View } from './Formulir3View';
 import { Formulir4View } from './Formulir4View';
+import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { AdminPanelView, AssetsCatalogView, ReportsView } from './ReportsAndAdminView';
 
 interface WorkspaceDashboardProps {
@@ -466,6 +467,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </button>
         </div>
       </header>
+
+      <LiveDateTimeTicker />
 
       {/* Demo Mode Banner (only shown if explicitly in demo mode) */}
       {demoMode && (

@@ -21,6 +21,23 @@
   display: none;
 }
 
+@keyframes sipas-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.sipas-marquee {
+  animation: sipas-marquee 28s linear infinite;
+}
+
+.sipas-marquee:hover {
+  animation-play-state: paused;
+}
+
 @media print {
   @page {
     size: A4 portrait;

@@ -1,32 +1,13 @@
 import React from 'react';
 
+const PEMKOT_BANJARMASIN_LOGO = '/assets/aistudio/images_c5a0088f.png';
+
 export const BanjarmasinCrestSvg: React.FC<{ className?: string }> = ({ className = 'w-14 h-16' }) => (
-  <svg
-    viewBox="0 0 80 96"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-    aria-label="Lambang Kota Banjarmasin"
-  >
-    <path
-      d="M40 4L74 14V45C74 66 58.5 83.5 40 92C21.5 83.5 6 66 6 45V14L40 4Z"
-      fill="#0F294A"
-      stroke="#B45309"
-      strokeWidth="3"
-    />
-    <path
-      d="M40 10L68 18.5V45C68 62.5 55 77.5 40 85C25 77.5 12 62.5 12 45V18.5L40 10Z"
-      fill="#FFFFFF"
-      fillOpacity="0.06"
-      stroke="#F59E0B"
-      strokeWidth="1.2"
-    />
-    <polygon points="40,16 42.8,22.4 49.6,23 44.4,27.6 46,34.4 40,30.8 34,34.4 35.6,27.6 30.4,23 37.2,22.4" fill="#FBBF24" />
-    <path d="M24 44C24 38 31 35 40 35C49 35 56 38 56 44V55H24V44Z" fill="#F8FAFC" fillOpacity="0.92" />
-    <rect x="28" y="42" width="24" height="10" rx="1" fill="#0F294A" />
-    <path d="M18 62C25 58 33 65 40 62C47 59 55 66 62 62" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" />
-    <path d="M20 68C27 64 34 71 40 68C46 65 53 72 60 68" stroke="#FBBF24" strokeWidth="1.8" strokeLinecap="round" />
-  </svg>
+  <img
+    src={PEMKOT_BANJARMASIN_LOGO}
+    alt="Lambang Pemerintah Kota Banjarmasin"
+    className={`object-contain select-none ${className}`}
+  />
 );
 
 export const OfficialKopSurat: React.FC<{ subtitle?: string }> = ({ subtitle }) => (

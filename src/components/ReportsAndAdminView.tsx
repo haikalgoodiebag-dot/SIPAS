@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PackagePlus, Printer, RefreshCw, Shield, UserPlus } from 'lucide-react';
+import { PackagePlus, Printer, RefreshCw, Search, Shield, UserPlus, X } from 'lucide-react';
 import {
   BIDANG_OPTIONS,
   formatTanggalSingkat,
@@ -234,6 +234,8 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
   const [submittingAsset, setSubmittingAsset] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [newAsset, setNewAsset] = useState({
     nama: '',
     spesifikasi: '',
@@ -329,6 +331,45 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
       {err && <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">{err}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
+        {assets.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="relative sm:col-span-8">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="Cari nama aset, spesifikasi, NIBAR, atau lokasi penyimpanan..."
+                className="w-full pl-9 pr-8 py-2 text-xs bg-white border border-slate-300 rounded-md"
+              />
+              {assetSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAssetSearch('')}
+                  aria-label="Bersihkan pencarian aset"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="sm:col-span-4">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+              >
+                <option value="ALL">Semua Kategori</option>
+                {Array.from(new Set(assets.map((a) => a.kategori).filter(Boolean))).map((kat) => (
+                  <option key={kat} value={kat}>
+                    {kat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto border border-slate-200 rounded-md">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -350,8 +391,25 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
                     inventaris contoh.
                   </td>
                 </tr>
-              ) : (
-                assets.map((a) => (
+              ) : (() => {
+                const q = assetSearch.trim().toLowerCase();
+                const filteredAssets = assets.filter((a) => {
+                  if (categoryFilter !== 'ALL' && a.kategori !== categoryFilter) return false;
+                  if (!q) return true;
+                  return `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan}`
+                    .toLowerCase()
+                    .includes(q);
+                });
+                if (filteredAssets.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-500">
+                        Tidak ada aset yang sesuai dengan pencarian &ldquo;{assetSearch}&rdquo;.
+                      </td>
+                    </tr>
+                  );
+                }
+                return filteredAssets.map((a) => (
                   <tr key={a.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-3">
                       <div className="font-semibold text-slate-900">{a.nama}</div>
@@ -389,8 +447,8 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
                       )}
                     </td>
                   </tr>
-                ))
-              )}
+                ));
+              })()}
             </tbody>
           </table>
         </div>
