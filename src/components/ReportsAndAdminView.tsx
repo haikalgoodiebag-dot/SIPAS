@@ -1,8 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { PackagePlus, Printer, RefreshCw, Shield, UserPlus } from 'lucide-react';
-import { formatTanggalSingkat } from '../constants/officialData';
+import {
+  BIDANG_OPTIONS,
+  formatTanggalSingkat,
+  JENIS_FASILITAS_LIST,
+} from '../constants/officialData';
+import {
+  createAssetAdmin,
+  fetchAllUsersAdmin,
+  provisionOperationalAccountsAdmin,
+  toggleAssetAvailabilityAdmin,
+  updateUserAdmin,
+} from '../services/firestoreService';
+import { seedInitialSipasData } from '../services/seedData';
 import type { AssetItem, AuthUser, LoanRequest, PublicUserOption, UserRole } from '../types';
-import { apiFetch } from '../utils/api';
 import { OfficialKopSurat } from './OfficialCrest';
 
 interface ReportsViewProps {
@@ -217,62 +228,58 @@ interface AdminPanelViewProps {
   onDemoReset: () => void;
 }
 
+const ALL_UNIT_OPTIONS = [
+  ...BIDANG_OPTIONS,
+  'Subbagian Umum dan Kepegawaian',
+  'Pimpinan Dinas',
+];
+
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   user,
   assets,
   onAssetsChanged,
   onDemoReset,
 }) => {
+  const isTrueAdmin = (user.trueRole || user.role) === 'admin';
   const [adminUsers, setAdminUsers] = useState<PublicUserOption[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [provisioningAccounts, setProvisioningAccounts] = useState(false);
 
-  // New user form
-  const [newUser, setNewUser] = useState({
-    username: '',
-    nama: '',
-    nip: '',
-    jabatan: '',
-    bidang: 'Sekretariat',
-    role: 'pemohon' as UserRole,
-    password: '',
-  });
+  const [nipDrafts, setNipDrafts] = useState<Record<string, string>>({});
 
-  // Password reset inline state
-  const [pwDrafts, setPwDrafts] = useState<Record<string, string>>({});
-
-  // New asset form
   const [newAsset, setNewAsset] = useState({
     nama: '',
     spesifikasi: '',
     nibar: '',
     jumlahTotal: 1,
     kondisiDefault: 'Baik' as 'Baik' | 'Kurang Baik',
-    kategori: 'Fasilitas Kantor',
+    kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
     lokasiPenyimpanan: 'Gedung Depo Arsip',
   });
 
   const loadUsers = async () => {
     setLoadingUsers(true);
     try {
-      const data = await apiFetch<{ users: PublicUserOption[] }>('/api/admin/users');
-      setAdminUsers(data.users);
+      const list = await fetchAllUsersAdmin();
+      setAdminUsers(list);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Gagal memuat daftar akun.');
+      setErr(e instanceof Error ? e.message : 'Gagal memuat daftar akun dari Firestore.');
     } finally {
       setLoadingUsers(false);
     }
   };
 
   useEffect(() => {
-    if (user.role === 'admin') {
+    if (isTrueAdmin) {
       void loadUsers();
     }
-  }, [user.role]);
+  }, [isTrueAdmin]);
 
-  if (user.role !== 'admin') {
+  if (!isTrueAdmin) {
     return (
       <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-red-700">
         Akses khusus Administrator.
@@ -280,41 +287,22 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     );
   }
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleUpdateUser = async (
+    target: PublicUserOption,
+    updates: Partial<{
+      nama: string;
+      nip: string;
+      jabatan: string;
+      bidang: string;
+      role: UserRole;
+      active: boolean;
+    }>
+  ) => {
     setErr('');
     setMsg('');
     try {
-      await apiFetch('/api/admin/users', {
-        method: 'POST',
-        body: JSON.stringify(newUser),
-      });
-      setNewUser({
-        username: '',
-        nama: '',
-        nip: '',
-        jabatan: '',
-        bidang: 'Sekretariat',
-        role: 'pemohon',
-        password: '',
-      });
-      setMsg('Akun pengguna baru berhasil ditambahkan.');
-      await loadUsers();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Gagal menambah akun.');
-    }
-  };
-
-  const handleUpdateUserRoleOrPass = async (target: PublicUserOption, updates: Record<string, unknown>) => {
-    setErr('');
-    setMsg('');
-    try {
-      await apiFetch(`/api/admin/users/${target.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(updates),
-      });
-      setMsg(`Pengaturan akun "${target.nama}" diperbarui.`);
-      setPwDrafts((prev) => ({ ...prev, [target.id]: '' }));
+      await updateUserAdmin(target, updates);
+      setMsg(`Pengaturan akun "${target.nama}" berhasil diperbarui di Firestore.`);
       await loadUsers();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal memperbarui akun.');
@@ -326,20 +314,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     setErr('');
     setMsg('');
     try {
-      await apiFetch('/api/admin/assets', {
-        method: 'POST',
-        body: JSON.stringify(newAsset),
-      });
+      await createAssetAdmin(newAsset);
       setNewAsset({
         nama: '',
         spesifikasi: '',
         nibar: '',
         jumlahTotal: 1,
         kondisiDefault: 'Baik',
-        kategori: 'Fasilitas Kantor',
+        kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
         lokasiPenyimpanan: 'Gedung Depo Arsip',
       });
-      setMsg('Aset BMD baru berhasil ditambahkan.');
+      setMsg('Aset BMD baru berhasil ditambahkan ke Firestore.');
       onAssetsChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal menambah aset.');
@@ -349,26 +334,49 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleToggleAsset = async (asset: AssetItem) => {
     setErr('');
     try {
-      await apiFetch(`/api/admin/assets/${asset.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ tersedia: !asset.tersedia }),
-      });
+      await toggleAssetAvailabilityAdmin(asset);
       onAssetsChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal memperbarui status aset.');
     }
   };
 
-  const handleResetDemo = async () => {
+  const handleSeedOrResetFirestore = async () => {
     setErr('');
     setMsg('');
+    setSeeding(true);
     try {
-      const res = await apiFetch<{ message: string }>('/api/admin/reset-demo', { method: 'POST' });
+      await seedInitialSipasData(user);
       setConfirmReset(false);
-      setMsg(res.message);
+      setMsg('Data awal (10 Aset BMD, 4 contoh permohonan, notifikasi, dan arsip TTE) berhasil dimuat ke Firestore.');
       onDemoReset();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Gagal mereset data demo.');
+      setErr(e instanceof Error ? e.message : 'Gagal memuat data awal Firestore.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleProvisionAccounts = async () => {
+    setErr('');
+    setMsg('');
+    setProvisioningAccounts(true);
+    try {
+      const res = await provisionOperationalAccountsAdmin();
+      if (res.operationNotAllowed) {
+        setErr(
+          'Penyedia autentikasi Email/Password belum diaktifkan di Firebase Console proyek gen-lang-client-0831384960. Aktifkan Email/Password pada menu Authentication > Sign-in method terlebih dahulu.'
+        );
+      } else {
+        setMsg(
+          `Sinkronisasi akun operasional selesai: ${res.created} akun baru dibuat, ${res.existing} akun sudah terdaftar.`
+        );
+        await loadUsers();
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal menyiapkan akun operasional.');
+    } finally {
+      setProvisioningAccounts(false);
     }
   };
 
@@ -378,36 +386,48 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         <div>
           <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
             <Shield className="w-5 h-5" />
-            <span>Panel Administrator SIPAS DISPERSIP</span>
+            <span>Panel Administrator SIPAS DISPERSIP (Firestore Cloud)</span>
           </h2>
           <p className="text-xs text-slate-600 mt-0.5">
-            Kelola akun bidang dan pejabat, ubah peran dan kata sandi awal, perbarui daftar aset BMD, atau atur ulang
-            data demo.
+            Kelola akun kata sandi unit bidang &amp; pejabat struktural, Administrator Google Auth, NIP pejabat, daftar
+            aset BMD, atau muat data awal sistem.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={provisioningAccounts}
+            onClick={() => void handleProvisionAccounts()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>{provisioningAccounts ? 'Menyiapkan Akun...' : 'Siapkan 8 Akun Operasional'}</span>
+          </button>
+
           {!confirmReset ? (
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reset Data Demo</span>
+              <span>Muat / Reset Data Awal</span>
             </button>
           ) : (
-            <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-md px-3 py-1.5 text-xs">
-              <span className="font-semibold text-red-900">Konfirmasi reset seluruh data?</span>
+            <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 text-xs">
+              <span className="font-semibold text-amber-950">Muat 10 aset BMD &amp; contoh berkas?</span>
               <button
                 type="button"
-                onClick={handleResetDemo}
-                className="px-2.5 py-1 bg-red-700 text-white font-semibold rounded cursor-pointer"
+                disabled={seeding}
+                onClick={() => void handleSeedOrResetFirestore()}
+                className="px-2.5 py-1 bg-[#0F294A] text-white font-semibold rounded cursor-pointer disabled:opacity-60"
               >
-                Ya, Reset
+                {seeding ? 'Memuat...' : 'Ya, Muat'}
               </button>
               <button
                 type="button"
+                disabled={seeding}
                 onClick={() => setConfirmReset(false)}
                 className="px-2 py-1 text-slate-700 hover:underline cursor-pointer"
               >
@@ -421,18 +441,24 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900">{msg}</div>}
       {err && <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">{err}</div>}
 
-      {/* Kelola Akun, Peran, Kata Sandi Awal */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
-        <h3 className="text-sm font-bold text-[#0F294A]">Kelola Akun, Peran &amp; Kata Sandi Awal</h3>
+      {/* Kelola Akun Operasional & Administrator */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-[#0F294A]">Kelola Akun Pengguna, Peran &amp; Unit Bidang</h3>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Hanya Administrator yang menggunakan <strong>Masuk dengan Akun Google</strong>. Akun pemohon per bidang dan
+            pejabat struktural masuk menggunakan username dan kata sandi masing-masing.
+          </p>
+        </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-md">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                <th className="py-2.5 px-3 font-semibold">Nama &amp; Username</th>
-                <th className="py-2.5 px-3 font-semibold">Bidang / Unit</th>
-                <th className="py-2.5 px-3 font-semibold">Peran</th>
-                <th className="py-2.5 px-3 font-semibold">Kata Sandi Baru</th>
+                <th className="py-2.5 px-3 font-semibold">Nama &amp; Identitas Login</th>
+                <th className="py-2.5 px-3 font-semibold">Unit Bidang</th>
+                <th className="py-2.5 px-3 font-semibold">Peran Sistem</th>
+                <th className="py-2.5 px-3 font-semibold">NIP Pejabat / Pegawai</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Status</th>
               </tr>
             </thead>
@@ -440,7 +466,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               {loadingUsers ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-500">
-                    Memuat akun...
+                    Memuat daftar akun dari Firestore...
+                  </td>
+                </tr>
+              ) : adminUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-500">
+                    Belum ada pengguna terdaftar.
                   </td>
                 </tr>
               ) : (
@@ -449,20 +481,35 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     <td className="py-2.5 px-3">
                       <div className="font-semibold text-slate-900">{u.nama}</div>
                       <div className="font-mono text-[11px] text-slate-500">
-                        {u.username} &middot; NIP {u.nip}
+                        {u.email || u.username}
                       </div>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-700">{u.bidang}</td>
+                    <td className="py-2.5 px-3">
+                      <select
+                        value={u.bidang}
+                        onChange={(e) => void handleUpdateUser(u, { bidang: e.target.value })}
+                        className="px-2 py-1 border border-slate-300 rounded bg-white text-xs max-w-[230px]"
+                      >
+                        {!ALL_UNIT_OPTIONS.includes(u.bidang) && (
+                          <option value={u.bidang}>{u.bidang}</option>
+                        )}
+                        {ALL_UNIT_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="py-2.5 px-3">
                       <select
                         value={u.role}
-                        onChange={(e) => void handleUpdateUserRoleOrPass(u, { role: e.target.value })}
+                        onChange={(e) => void handleUpdateUser(u, { role: e.target.value as UserRole })}
                         className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
                       >
                         <option value="pemohon">Pemohon Bidang</option>
                         <option value="pengurus_barang">Pengurus Barang</option>
                         <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian</option>
-                        <option value="sekretaris">Sekretaris</option>
+                        <option value="sekretaris">Sekretaris Dinas</option>
                         <option value="kepala_dinas">Kepala Dinas</option>
                         <option value="admin">Administrator</option>
                       </select>
@@ -471,20 +518,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       <div className="flex items-center gap-1.5">
                         <input
                           type="text"
-                          placeholder={u.demoPasswordHint ? `Saat ini: ${u.demoPasswordHint}` : 'Min. 6 karakter'}
-                          value={pwDrafts[u.id] || ''}
-                          onChange={(e) => setPwDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
-                          className="w-36 px-2 py-1 text-xs border border-slate-300 rounded"
+                          placeholder={u.nip || 'Masukkan NIP'}
+                          value={nipDrafts[u.id] ?? u.nip}
+                          onChange={(e) => setNipDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                          className="w-36 px-2 py-1 text-xs font-mono border border-slate-300 rounded"
                         />
                         <button
                           type="button"
-                          onClick={() => {
-                            if ((pwDrafts[u.id] || '').length >= 6) {
-                              void handleUpdateUserRoleOrPass(u, { newPassword: pwDrafts[u.id] });
-                            } else {
-                              setErr('Kata sandi baru minimal 6 karakter.');
-                            }
-                          }}
+                          onClick={() => void handleUpdateUser(u, { nip: (nipDrafts[u.id] ?? u.nip).trim() || '-' })}
                           className="px-2.5 py-1 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
                         >
                           Simpan
@@ -494,9 +535,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     <td className="py-2.5 px-3 text-right">
                       <button
                         type="button"
-                        onClick={() => void handleUpdateUserRoleOrPass(u, { active: !u.active })}
+                        onClick={() => void handleUpdateUser(u, { active: !u.active })}
                         className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
-                          u.active ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'
+                          u.active
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {u.active ? 'Aktif' : 'Nonaktif'}
@@ -508,75 +551,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </tbody>
           </table>
         </div>
-
-        {/* Form Tambah Akun */}
-        <form onSubmit={handleCreateUser} className="bg-slate-50 border border-slate-200 rounded-md p-4 space-y-3">
-          <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-            <UserPlus className="w-4 h-4" />
-            <span>Tambah Akun Pengguna Baru</span>
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <input
-              type="text"
-              required
-              placeholder="Username (mis. bidang.baru)"
-              value={newUser.username}
-              onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            />
-            <input
-              type="text"
-              required
-              placeholder="Nama Lengkap / Nama Bidang"
-              value={newUser.nama}
-              onChange={(e) => setNewUser({ ...newUser, nama: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            />
-            <input
-              type="text"
-              placeholder="NIP"
-              value={newUser.nip}
-              onChange={(e) => setNewUser({ ...newUser, nip: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
-            />
-            <input
-              type="text"
-              required
-              placeholder="Bidang / Unit Kerja"
-              value={newUser.bidang}
-              onChange={(e) => setNewUser({ ...newUser, bidang: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            />
-            <select
-              value={newUser.role}
-              onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            >
-              <option value="pemohon">Pemohon Bidang</option>
-              <option value="pengurus_barang">Pengurus Barang</option>
-              <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian</option>
-              <option value="sekretaris">Sekretaris</option>
-              <option value="kepala_dinas">Kepala Dinas</option>
-              <option value="admin">Administrator</option>
-            </select>
-            <input
-              type="text"
-              required
-              placeholder="Kata Sandi Awal (min. 6)"
-              value={newUser.password}
-              onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            />
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded cursor-pointer"
-            >
-              Tambah Akun
-            </button>
-          </div>
-        </form>
       </div>
 
       {/* Kelola Daftar Aset BMD */}
@@ -595,30 +569,40 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {assets.map((a) => (
-                <tr key={a.id}>
-                  <td className="py-2.5 px-3">
-                    <div className="font-semibold text-slate-900">{a.nama}</div>
-                    <div className="text-slate-500">{a.spesifikasi}</div>
-                  </td>
-                  <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
-                  <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
-                  <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleAsset(a)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
-                        a.tersedia
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
-                      }`}
-                    >
-                      {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
-                    </button>
+              {assets.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-500">
+                    Belum ada aset BMD di Firestore. Klik "Muat / Reset Data Awal" atau tambahkan aset baru di bawah.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                assets.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-slate-900">{a.nama}</div>
+                      <div className="text-slate-500">
+                        [{a.kategori}] {a.spesifikasi}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
+                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
+                    <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleAsset(a)}
+                        className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                          a.tersedia
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}
+                      >
+                        {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -653,6 +637,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               onChange={(e) => setNewAsset({ ...newAsset, nibar: e.target.value })}
               className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
             />
+            <select
+              value={newAsset.kategori}
+              onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
+              className="px-3 py-2 bg-white border border-slate-300 rounded"
+            >
+              {JENIS_FASILITAS_LIST.map((kat) => (
+                <option key={kat} value={kat}>
+                  {kat}
+                </option>
+              ))}
+            </select>
             <input
               type="number"
               min={1}

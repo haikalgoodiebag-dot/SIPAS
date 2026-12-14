@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Camera, CheckCircle2, FileText, Lock, Printer } from 'lucide-react';
 import { formatTanggalIndonesia } from '../constants/officialData';
+import { markReturnByPemohon, submitFormulir4A, submitFormulir4B } from '../services/firestoreService';
 import type { AuthUser, LoanRequest } from '../types';
-import { apiFetch, compressImageFileToDataUrl } from '../utils/api';
+import { compressImageFileToDataUrl } from '../utils/api';
 import { FormPrintPreviewModal, PrintableFormulir4 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
@@ -135,19 +136,16 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
     }
     setLoading4A(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir4a`, {
-        method: 'POST',
-        body: JSON.stringify({
-          fotoKondisiAwal: fotoAwal,
-          kondisiFasilitas,
-          kelengkapan: kelengkapanAwal,
-          catatanKondisiAwal: catatanAwal,
-          namaPenerima,
-          tandaTanganPengurusBarang: sig4APB,
-          tandaTanganPemohon: sig4APemohon,
-        }),
+      const updated = await submitFormulir4A(user, request, {
+        fotoKondisiAwal: fotoAwal,
+        kondisiFasilitas,
+        kelengkapan: kelengkapanAwal,
+        catatanKondisiAwal: catatanAwal,
+        namaPenerima,
+        tandaTanganPengurusBarang: sig4APB,
+        tandaTanganPemohon: sig4APemohon,
       });
-      onUpdated(data.request);
+      onUpdated(updated);
     } catch (err) {
       setErr4A(err instanceof Error ? err.message : 'Gagal menyimpan serah terima Formulir 4A.');
     } finally {
@@ -159,10 +157,8 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
     setErr4B('');
     setLoading4B(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/mark-return`, {
-        method: 'POST',
-      });
-      onUpdated(data.request);
+      const updated = await markReturnByPemohon(user, request);
+      onUpdated(updated);
     } catch (err) {
       setErr4B(err instanceof Error ? err.message : 'Gagal menandai pengembalian.');
     } finally {
@@ -187,22 +183,19 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
     }
     setLoading4B(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir4b`, {
-        method: 'POST',
-        body: JSON.stringify({
-          fotoKondisiAkhir: fotoAkhir,
-          kondisiAkhir,
-          kelengkapan: kelengkapanAkhir,
-          catatanKondisiAkhir: catatanAkhir,
-          namaPengembali,
-          adaInsiden,
-          uraianKejadian,
-          tindakanAwal,
-          tandaTanganPengurusBarang: sig4BPB,
-          tandaTanganPemohon: sig4BPemohon,
-        }),
+      const updated = await submitFormulir4B(user, request, {
+        fotoKondisiAkhir: fotoAkhir,
+        kondisiAkhir,
+        kelengkapan: kelengkapanAkhir,
+        catatanKondisiAkhir: catatanAkhir,
+        namaPengembali,
+        adaInsiden,
+        uraianKejadian,
+        tindakanAwal,
+        tandaTanganPengurusBarang: sig4BPB,
+        tandaTanganPemohon: sig4BPemohon,
       });
-      onUpdated(data.request);
+      onUpdated(updated);
     } catch (err) {
       setErr4B(err instanceof Error ? err.message : 'Gagal menyimpan pengembalian Formulir 4B.');
     } finally {

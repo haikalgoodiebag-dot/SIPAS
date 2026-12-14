@@ -29,7 +29,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   return data as T;
 }
 
-export async function compressImageFileToDataUrl(file: File, maxWidth = 1024, quality = 0.82): Promise<string> {
+export async function compressImageFileToDataUrl(file: File, maxWidth = 760, quality = 0.72): Promise<string> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     throw new Error('Format foto harus JPG, PNG, atau WEBP.');
   }
@@ -52,7 +52,12 @@ export async function compressImageFileToDataUrl(file: File, maxWidth = 1024, qu
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        const result = canvas.toDataURL('image/jpeg', quality);
+        if (result.length > 320_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.52));
+        } else {
+          resolve(result);
+        }
       };
       img.src = String(reader.result);
     };

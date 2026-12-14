@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { CheckCircle2, FileText, Printer } from 'lucide-react';
 import { formatTanggalIndonesia, UNSUR_PEMERIKSAAN_F2A } from '../constants/officialData';
+import { submitFormulir2A, submitFormulir2B } from '../services/firestoreService';
 import type { AuthUser, LoanRequest, PemeriksaanUnsurItem } from '../types';
-import { apiFetch } from '../utils/api';
 import { FormPrintPreviewModal, PrintableFormulir2 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
@@ -96,16 +96,13 @@ export const Formulir2View: React.FC<Formulir2ViewProps> = ({ user, request, onU
     }
     setLoading2A(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir2a`, {
-        method: 'POST',
-        body: JSON.stringify({
-          pemeriksaan,
-          catatan: catatan2A,
-          statusVerifikasi: status2A,
-          tandaTanganPengurusBarang: sig2A,
-        }),
+      const updated = await submitFormulir2A(user, request, {
+        pemeriksaan,
+        catatan: catatan2A,
+        statusVerifikasi: status2A,
+        tandaTanganPengurusBarang: sig2A,
       });
-      onUpdated(data.request);
+      onUpdated(updated);
     } catch (err) {
       setErr2A(err instanceof Error ? err.message : 'Gagal menyimpan verifikasi Formulir 2A.');
     } finally {
@@ -126,15 +123,12 @@ export const Formulir2View: React.FC<Formulir2ViewProps> = ({ user, request, onU
     }
     setLoading2B(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir2b`, {
-        method: 'POST',
-        body: JSON.stringify({
-          keputusan: keputusan2B,
-          alasanAtauSyarat: alasan2B,
-          tandaTanganKasubbag: sig2B,
-        }),
+      const updated = await submitFormulir2B(user, request, {
+        keputusan: keputusan2B,
+        alasanAtauSyarat: alasan2B,
+        tandaTanganKasubbag: sig2B,
       });
-      onUpdated(data.request);
+      onUpdated(updated);
     } catch (err) {
       setErr2B(err instanceof Error ? err.message : 'Gagal menyimpan persetujuan Formulir 2B.');
     } finally {

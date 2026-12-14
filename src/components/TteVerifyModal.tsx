@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { CheckCircle2, QrCode, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { formatTanggalIndonesia } from '../constants/officialData';
+import { verifyTtePublic } from '../services/firestoreService';
 import type { TteVerificationResult } from '../types';
-import { apiFetch } from '../utils/api';
 import { OfficialKopSurat } from './OfficialCrest';
 
 interface TteVerifyModalProps {
@@ -32,9 +32,8 @@ export const TteVerifyModal: React.FC<TteVerifyModalProps> = ({ isOpen, onClose,
     setError('');
     setResult(null);
     try {
-      const paramKey = activeMode === 'hash' ? 'hash' : activeMode === 'qr' ? 'qr' : 'code';
-      const data = await apiFetch<TteVerificationResult>(
-        `/api/public/verify-tte?${paramKey}=${encodeURIComponent(value)}`
+      const data = await verifyTtePublic(
+        activeMode === 'hash' ? { hash: value } : activeMode === 'qr' ? { qr: value } : { code: value }
       );
       setResult(data);
     } catch (err) {

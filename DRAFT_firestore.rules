@@ -1,0 +1,840 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function emailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return emailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'haikalgoodiebag@gmail.com'
+      );
+    }
+
+    function isInstitutionalAccount(email, role, roleLabel) {
+      return (email == 'pengurus.barang@sipas.dispersip.id' && role == 'pengurus_barang' && roleLabel == 'Pengurus Barang') ||
+        (email == 'kasubbag.umpeg@sipas.dispersip.id' && role == 'kasubbag_umpeg' && roleLabel == 'Kasubbag Umum & Kepegawaian') ||
+        (email == 'sekretaris.dinas@sipas.dispersip.id' && role == 'sekretaris' && roleLabel == 'Sekretaris Dinas') ||
+        (email == 'kepala.dinas@sipas.dispersip.id' && role == 'kepala_dinas' && roleLabel == 'Kepala Dinas') ||
+        (
+          email in [
+            'bidang.layanan@sipas.dispersip.id',
+            'bidang.arsip@sipas.dispersip.id',
+            'bidang.pengembangan@sipas.dispersip.id',
+            'bidang.sekretariat@sipas.dispersip.id'
+          ] &&
+          role == 'pemohon' &&
+          roleLabel == 'Pemohon Bidang'
+        );
+    }
+
+    function userExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (userExists() && userDoc().active == true);
+    }
+
+    function currentUserRole() {
+      return userExists() ? userDoc().role : '';
+    }
+
+    function currentUserBidang() {
+      return userExists() ? userDoc().bidang : '';
+    }
+
+    function isUserRole(roleName) {
+      return isActiveUser() && userExists() && userDoc().role == roleName;
+    }
+
+    function isStaffReviewer() {
+      return isActiveUser() && userExists() && userDoc().role in [
+        'pengurus_barang',
+        'kasubbag_umpeg',
+        'sekretaris',
+        'kepala_dinas'
+      ];
+    }
+
+    function isValidNonEmptyStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidImageUrl(val) {
+      return val is string &&
+        val.size() >= 25 &&
+        val.size() <= 350000 &&
+        val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminMarker(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        isValidNonEmptyStr(data.email, 5, 180) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'email', 'nama', 'nip', 'jabatan',
+          'bidang', 'role', 'roleLabel', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'email', 'nama', 'nip', 'jabatan',
+          'bidang', 'role', 'roleLabel', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        isValidNonEmptyStr(data.username, 2, 80) &&
+        isValidNonEmptyStr(data.email, 5, 180) &&
+        isValidNonEmptyStr(data.nama, 2, 150) &&
+        isValidStr(data.nip, 50) &&
+        isValidStr(data.jabatan, 150) &&
+        isValidNonEmptyStr(data.bidang, 2, 200) &&
+        data.role in ['admin', 'pemohon', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
+        isValidNonEmptyStr(data.roleLabel, 2, 100) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll([
+          'nama', 'spesifikasi', 'nibar', 'jumlahTotal', 'kondisiDefault',
+          'kategori', 'lokasiPenyimpanan', 'tersedia', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nama', 'spesifikasi', 'nibar', 'jumlahTotal', 'kondisiDefault',
+          'kategori', 'lokasiPenyimpanan', 'tersedia', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNonEmptyStr(data.nama, 2, 200) &&
+        isValidStr(data.spesifikasi, 300) &&
+        isValidNonEmptyStr(data.nibar, 2, 80) &&
+        data.jumlahTotal is number &&
+        data.jumlahTotal >= 1 &&
+        data.jumlahTotal <= 100 &&
+        data.kondisiDefault in ['Baik', 'Kurang Baik'] &&
+        isValidNonEmptyStr(data.kategori, 2, 100) &&
+        isValidNonEmptyStr(data.lokasiPenyimpanan, 2, 200) &&
+        data.tersedia is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFormulir1(f1) {
+      return f1 is map &&
+        f1.keys().hasAll(['identitas', 'barang', 'komitmenDicentang', 'tandaTanganPemohon', 'tanggalPengajuan']) &&
+        f1.keys().hasOnly(['identitas', 'barang', 'komitmenDicentang', 'tandaTanganPemohon', 'tanggalPengajuan']) &&
+        f1.identitas is map &&
+        f1.identitas.keys().hasAll(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
+        f1.identitas.keys().hasOnly(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
+        isValidNonEmptyStr(f1.identitas.nama, 2, 150) &&
+        isValidNonEmptyStr(f1.identitas.nip, 1, 50) &&
+        isValidNonEmptyStr(f1.identitas.jabatan, 2, 150) &&
+        isValidNonEmptyStr(f1.identitas.unitKerja, 2, 200) &&
+        isValidNonEmptyStr(f1.identitas.nomorWa, 3, 40) &&
+        isValidNonEmptyStr(f1.identitas.namaAtasanLangsung, 2, 150) &&
+        f1.barang is map &&
+        f1.barang.keys().hasAll([
+          'namaSpesifikasiBarang', 'nibarEbmd', 'jumlahUnit', 'kondisi',
+          'keperluan', 'waktuMulai', 'waktuSelesai', 'lokasiPenggunaan', 'keterangan'
+        ]) &&
+        f1.barang.keys().hasOnly([
+          'assetId', 'namaSpesifikasiBarang', 'nibarEbmd', 'jumlahUnit', 'kondisi',
+          'keperluan', 'waktuMulai', 'waktuSelesai', 'lokasiPenggunaan', 'keterangan'
+        ]) &&
+        (!('assetId' in f1.barang) || f1.barang.assetId == '' || isValidId(f1.barang.assetId)) &&
+        isValidNonEmptyStr(f1.barang.namaSpesifikasiBarang, 2, 300) &&
+        isValidNonEmptyStr(f1.barang.nibarEbmd, 1, 80) &&
+        f1.barang.jumlahUnit is number &&
+        f1.barang.jumlahUnit >= 1 &&
+        f1.barang.jumlahUnit <= 50 &&
+        isValidNonEmptyStr(f1.barang.kondisi, 2, 80) &&
+        isValidNonEmptyStr(f1.barang.keperluan, 2, 500) &&
+        isValidNonEmptyStr(f1.barang.waktuMulai, 8, 64) &&
+        isValidNonEmptyStr(f1.barang.waktuSelesai, 8, 64) &&
+        isValidNonEmptyStr(f1.barang.lokasiPenggunaan, 2, 200) &&
+        isValidStr(f1.barang.keterangan, 500) &&
+        f1.komitmenDicentang is list &&
+        f1.komitmenDicentang.size() == 6 &&
+        f1.komitmenDicentang[0] == true &&
+        f1.komitmenDicentang[1] == true &&
+        f1.komitmenDicentang[2] == true &&
+        f1.komitmenDicentang[3] == true &&
+        f1.komitmenDicentang[4] == true &&
+        f1.komitmenDicentang[5] == true &&
+        isValidImageUrl(f1.tandaTanganPemohon) &&
+        isValidNonEmptyStr(f1.tanggalPengajuan, 8, 64);
+    }
+
+    function isValidFormulir2A(f2a) {
+      return f2a is map &&
+        f2a.keys().hasAll([
+          'pemeriksaan', 'catatan', 'statusVerifikasi', 'tandaTanganPengurusBarang',
+          'namaPemeriksa', 'nipPemeriksa', 'waktuVerifikasi'
+        ]) &&
+        f2a.keys().hasOnly([
+          'pemeriksaan', 'catatan', 'statusVerifikasi', 'tandaTanganPengurusBarang',
+          'namaPemeriksa', 'nipPemeriksa', 'waktuVerifikasi'
+        ]) &&
+        f2a.pemeriksaan is list &&
+        f2a.pemeriksaan.size() == 7 &&
+        f2a.pemeriksaan[0] is map &&
+        isValidStr(f2a.catatan, 800) &&
+        f2a.statusVerifikasi in ['Dapat diproses', 'Dikembalikan untuk dilengkapi', 'Tidak dapat diproses'] &&
+        isValidImageUrl(f2a.tandaTanganPengurusBarang) &&
+        isValidNonEmptyStr(f2a.namaPemeriksa, 2, 150) &&
+        isValidNonEmptyStr(f2a.nipPemeriksa, 1, 50) &&
+        isValidNonEmptyStr(f2a.waktuVerifikasi, 8, 64);
+    }
+
+    function isValidFormulir2B(f2b) {
+      return f2b is map &&
+        f2b.keys().hasAll([
+          'keputusan', 'alasanAtauSyarat', 'tandaTanganKasubbag',
+          'namaPejabat', 'nipPejabat', 'waktuPersetujuan'
+        ]) &&
+        f2b.keys().hasOnly([
+          'keputusan', 'alasanAtauSyarat', 'tandaTanganKasubbag',
+          'namaPejabat', 'nipPejabat', 'waktuPersetujuan'
+        ]) &&
+        f2b.keputusan in ['Disetujui', 'Disetujui dengan Syarat', 'Ditolak'] &&
+        isValidStr(f2b.alasanAtauSyarat, 800) &&
+        isValidImageUrl(f2b.tandaTanganKasubbag) &&
+        isValidNonEmptyStr(f2b.namaPejabat, 2, 150) &&
+        isValidNonEmptyStr(f2b.nipPejabat, 1, 50) &&
+        isValidNonEmptyStr(f2b.waktuPersetujuan, 8, 64);
+    }
+
+    function isValidParafEntry(p) {
+      return p is map &&
+        p.keys().hasAll(['parafDataUrl', 'nama', 'nip', 'jabatan', 'waktu']) &&
+        p.keys().hasOnly(['parafDataUrl', 'nama', 'nip', 'jabatan', 'waktu']) &&
+        isValidImageUrl(p.parafDataUrl) &&
+        isValidNonEmptyStr(p.nama, 2, 150) &&
+        isValidNonEmptyStr(p.nip, 1, 50) &&
+        isValidNonEmptyStr(p.jabatan, 2, 120) &&
+        isValidNonEmptyStr(p.waktu, 8, 64);
+    }
+
+    function isValidTteData(tte) {
+      return tte is map &&
+        tte.keys().hasAll([
+          'metode', 'kodeVerifikasi', 'hashSha256', 'qrPayload', 'waktuPengesahan',
+          'namaKepalaDinas', 'nipKepalaDinas', 'catatanKeaslian'
+        ]) &&
+        tte.keys().hasOnly([
+          'metode', 'kodeVerifikasi', 'hashSha256', 'qrPayload', 'waktuPengesahan',
+          'namaKepalaDinas', 'nipKepalaDinas', 'tandaTanganManualUrl', 'catatanKeaslian'
+        ]) &&
+        tte.metode in ['TTE', 'Manual'] &&
+        isValidId(tte.kodeVerifikasi) &&
+        tte.hashSha256 is string &&
+        tte.hashSha256.size() == 64 &&
+        isValidNonEmptyStr(tte.qrPayload, 5, 240) &&
+        isValidNonEmptyStr(tte.waktuPengesahan, 8, 64) &&
+        isValidNonEmptyStr(tte.namaKepalaDinas, 2, 150) &&
+        isValidNonEmptyStr(tte.nipKepalaDinas, 1, 50) &&
+        (!('tandaTanganManualUrl' in tte) || isValidImageUrl(tte.tandaTanganManualUrl)) &&
+        isValidNonEmptyStr(tte.catatanKeaslian, 5, 400);
+    }
+
+    function isValidFormulir3(f3) {
+      return f3 is map &&
+        f3.keys().hasAll(['nomorSuratIzin', 'syaratKhusus', 'tanggalTerbit']) &&
+        f3.keys().hasOnly([
+          'nomorSuratIzin', 'syaratKhusus', 'parafPengurusBarang',
+          'parafKasubbagUmpeg', 'parafSekretaris', 'pengesahanKepalaDinas', 'tanggalTerbit'
+        ]) &&
+        isValidNonEmptyStr(f3.nomorSuratIzin, 3, 64) &&
+        isValidStr(f3.syaratKhusus, 800) &&
+        isValidStr(f3.tanggalTerbit, 64) &&
+        (!('parafPengurusBarang' in f3) || isValidParafEntry(f3.parafPengurusBarang)) &&
+        (!('parafKasubbagUmpeg' in f3) || isValidParafEntry(f3.parafKasubbagUmpeg)) &&
+        (!('parafSekretaris' in f3) || isValidParafEntry(f3.parafSekretaris)) &&
+        (!('pengesahanKepalaDinas' in f3) || isValidTteData(f3.pengesahanKepalaDinas));
+    }
+
+    function isValidFormulir4A(f4a) {
+      return f4a is map &&
+        f4a.keys().hasAll([
+          'fotoKondisiAwal', 'catatanKondisiAwal', 'tandaTanganPengurusBarang',
+          'tandaTanganPemohon', 'namaPengurusBarang', 'nipPengurusBarang',
+          'namaPenerima', 'waktuSerahTerima'
+        ]) &&
+        f4a.keys().hasOnly([
+          'fotoKondisiAwal', 'kondisiFasilitas', 'kelengkapan', 'catatanKondisiAwal',
+          'tandaTanganPengurusBarang', 'tandaTanganPemohon', 'namaPengurusBarang',
+          'nipPengurusBarang', 'namaPenerima', 'waktuSerahTerima'
+        ]) &&
+        isValidImageUrl(f4a.fotoKondisiAwal) &&
+        (!('kondisiFasilitas' in f4a) || isValidStr(f4a.kondisiFasilitas, 120)) &&
+        (!('kelengkapan' in f4a) || isValidStr(f4a.kelengkapan, 300)) &&
+        isValidStr(f4a.catatanKondisiAwal, 600) &&
+        isValidImageUrl(f4a.tandaTanganPengurusBarang) &&
+        isValidImageUrl(f4a.tandaTanganPemohon) &&
+        isValidNonEmptyStr(f4a.namaPengurusBarang, 2, 150) &&
+        isValidNonEmptyStr(f4a.nipPengurusBarang, 1, 50) &&
+        isValidNonEmptyStr(f4a.namaPenerima, 2, 150) &&
+        isValidNonEmptyStr(f4a.waktuSerahTerima, 8, 64);
+    }
+
+    function isValidFormulir4B(f4b) {
+      return f4b is map &&
+        f4b.keys().hasAll([
+          'fotoKondisiAkhir', 'catatanKondisiAkhir', 'tandaTanganPengurusBarang',
+          'tandaTanganPemohon', 'adaInsiden', 'uraianKejadian', 'tindakanAwal',
+          'namaPengurusBarang', 'nipPengurusBarang', 'namaPengembali', 'waktuPengembalian'
+        ]) &&
+        f4b.keys().hasOnly([
+          'fotoKondisiAkhir', 'kondisiAkhir', 'kelengkapan', 'catatanKondisiAkhir',
+          'tandaTanganPengurusBarang', 'tandaTanganPemohon', 'adaInsiden',
+          'uraianKejadian', 'tindakanAwal', 'namaPengurusBarang', 'nipPengurusBarang',
+          'namaPengembali', 'waktuPengembalian'
+        ]) &&
+        isValidImageUrl(f4b.fotoKondisiAkhir) &&
+        (!('kondisiAkhir' in f4b) || isValidStr(f4b.kondisiAkhir, 120)) &&
+        (!('kelengkapan' in f4b) || isValidStr(f4b.kelengkapan, 300)) &&
+        isValidStr(f4b.catatanKondisiAkhir, 600) &&
+        isValidImageUrl(f4b.tandaTanganPengurusBarang) &&
+        isValidImageUrl(f4b.tandaTanganPemohon) &&
+        f4b.adaInsiden in ['Ya', 'Tidak'] &&
+        isValidStr(f4b.uraianKejadian, 800) &&
+        isValidStr(f4b.tindakanAwal, 800) &&
+        isValidNonEmptyStr(f4b.namaPengurusBarang, 2, 150) &&
+        isValidNonEmptyStr(f4b.nipPengurusBarang, 1, 50) &&
+        isValidNonEmptyStr(f4b.namaPengembali, 2, 150) &&
+        isValidNonEmptyStr(f4b.waktuPengembalian, 8, 64);
+    }
+
+    function isValidLoanRequest(data) {
+      return data.keys().hasAll(['nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt', 'formulir1']) &&
+        data.keys().hasOnly([
+          'nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt',
+          'handoverAt', 'returnedAt', 'pemohonMarkedReturn', 'pemohonMarkedReturnAt',
+          'formulir1', 'formulir2A', 'formulir2B', 'formulir3', 'formulir4A', 'formulir4B'
+        ]) &&
+        isValidNonEmptyStr(data.nomorPermohonan, 5, 64) &&
+        isValidId(data.ownerUid) &&
+        isValidNonEmptyStr(data.ownerBidang, 2, 200) &&
+        data.status in [
+          'Diajukan',
+          'Dikembalikan untuk Dilengkapi',
+          'Tidak Dapat Diproses',
+          'Terverifikasi (Menunggu Persetujuan Kasubbag)',
+          'Ditolak',
+          'Disetujui (Proses Paraf & Pengesahan Surat Izin)',
+          'Surat Izin Terbit (Siap Serah Terima)',
+          'Sedang Dipinjam',
+          'Menunggu Konfirmasi Pengembalian',
+          'Selesai / Dikembalikan'
+        ] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('handoverAt' in data) || isValidStr(data.handoverAt, 64)) &&
+        (!('returnedAt' in data) || isValidStr(data.returnedAt, 64)) &&
+        (!('pemohonMarkedReturn' in data) || data.pemohonMarkedReturn is bool) &&
+        (!('pemohonMarkedReturnAt' in data) || isValidStr(data.pemohonMarkedReturnAt, 64)) &&
+        isValidFormulir1(data.formulir1) &&
+        (!('formulir2A' in data) || isValidFormulir2A(data.formulir2A)) &&
+        (!('formulir2B' in data) || isValidFormulir2B(data.formulir2B)) &&
+        (!('formulir3' in data) || isValidFormulir3(data.formulir3)) &&
+        (!('formulir4A' in data) || isValidFormulir4A(data.formulir4A)) &&
+        (!('formulir4B' in data) || isValidFormulir4B(data.formulir4B));
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRoleLabel', 'action', 'detail', 'immutable', 'timestamp']) &&
+        data.keys().hasOnly(['actorUid', 'actorName', 'actorRoleLabel', 'action', 'detail', 'immutable', 'timestamp']) &&
+        isValidId(data.actorUid) &&
+        isValidNonEmptyStr(data.actorName, 2, 150) &&
+        isValidNonEmptyStr(data.actorRoleLabel, 2, 100) &&
+        isValidNonEmptyStr(data.action, 2, 150) &&
+        isValidStr(data.detail, 800) &&
+        data.immutable == true &&
+        data.timestamp is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientKey', 'targetUserId', 'targetRole', 'targetBidang', 'requestId',
+          'nomorPermohonan', 'title', 'message', 'severity', 'read', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recipientKey', 'targetUserId', 'targetRole', 'targetBidang', 'requestId',
+          'nomorPermohonan', 'title', 'message', 'severity', 'read', 'createdAt'
+        ]) &&
+        isValidNonEmptyStr(data.recipientKey, 4, 220) &&
+        isValidStr(data.targetUserId, 128) &&
+        data.targetRole in ['admin', 'pemohon', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
+        isValidStr(data.targetBidang, 200) &&
+        isValidId(data.requestId) &&
+        isValidNonEmptyStr(data.nomorPermohonan, 3, 64) &&
+        isValidNonEmptyStr(data.title, 2, 160) &&
+        isValidNonEmptyStr(data.message, 2, 600) &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPublicSummary(data) {
+      return data.keys().hasAll([
+          'standarLayananLabel', 'antreanTindakLanjut', 'melewati1HariKerja',
+          'keterlambatanPengembalian', 'totalPermohonanAktif', 'suratIzinTerbit',
+          'pengingatAktif', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'standarLayananLabel', 'antreanTindakLanjut', 'melewati1HariKerja',
+          'keterlambatanPengembalian', 'totalPermohonanAktif', 'suratIzinTerbit',
+          'pengingatAktif', 'updatedAt'
+        ]) &&
+        isValidNonEmptyStr(data.standarLayananLabel, 2, 80) &&
+        data.antreanTindakLanjut is number && data.antreanTindakLanjut >= 0 &&
+        data.melewati1HariKerja is number && data.melewati1HariKerja >= 0 &&
+        data.keterlambatanPengembalian is number && data.keterlambatanPengembalian >= 0 &&
+        data.totalPermohonanAktif is number && data.totalPermohonanAktif >= 0 &&
+        data.suratIzinTerbit is number && data.suratIzinTerbit >= 0 &&
+        data.pengingatAktif is list &&
+        data.pengingatAktif.size() <= 30 &&
+        (data.pengingatAktif.size() == 0 || data.pengingatAktif[0] is map) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTteRecord(data, kodeId) {
+      return data.keys().hasAll([
+          'nomorPermohonan', 'nomorSuratIzin', 'kodeVerifikasi', 'hashSha256', 'metode',
+          'namaKepalaDinas', 'nipKepalaDinas', 'waktuPengesahan', 'unitPemohon',
+          'namaBarang', 'nibarEbmd', 'jumlahUnit', 'waktuMulai', 'waktuSelesai',
+          'lokasiPenggunaan', 'catatanKeaslian', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorPermohonan', 'nomorSuratIzin', 'kodeVerifikasi', 'hashSha256', 'metode',
+          'namaKepalaDinas', 'nipKepalaDinas', 'waktuPengesahan', 'unitPemohon',
+          'namaBarang', 'nibarEbmd', 'jumlahUnit', 'waktuMulai', 'waktuSelesai',
+          'lokasiPenggunaan', 'catatanKeaslian', 'createdAt'
+        ]) &&
+        isValidNonEmptyStr(data.nomorPermohonan, 3, 64) &&
+        isValidNonEmptyStr(data.nomorSuratIzin, 3, 64) &&
+        isValidId(data.kodeVerifikasi) &&
+        data.kodeVerifikasi == kodeId &&
+        data.hashSha256 is string &&
+        data.hashSha256.size() == 64 &&
+        data.metode in ['TTE', 'Manual'] &&
+        isValidNonEmptyStr(data.namaKepalaDinas, 2, 150) &&
+        isValidNonEmptyStr(data.nipKepalaDinas, 1, 50) &&
+        isValidNonEmptyStr(data.waktuPengesahan, 8, 64) &&
+        isValidNonEmptyStr(data.unitPemohon, 2, 200) &&
+        isValidNonEmptyStr(data.namaBarang, 2, 300) &&
+        isValidNonEmptyStr(data.nibarEbmd, 1, 80) &&
+        data.jumlahUnit is number && data.jumlahUnit >= 1 && data.jumlahUnit <= 50 &&
+        isValidNonEmptyStr(data.waktuMulai, 8, 64) &&
+        isValidNonEmptyStr(data.waktuSelesai, 8, 64) &&
+        isValidNonEmptyStr(data.lokasiPenggunaan, 2, 200) &&
+        isValidNonEmptyStr(data.catatanKeaslian, 5, 400) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTteHashLookup(data) {
+      return data.keys().hasAll(['kodeVerifikasi', 'createdAt']) &&
+        data.keys().hasOnly(['kodeVerifikasi', 'createdAt']) &&
+        isValidId(data.kodeVerifikasi) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin markers
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminMarker(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // User profiles & RBAC assignments (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().active == true &&
+            incoming().email == request.auth.token.email &&
+            isInstitutionalAccount(request.auth.token.email, incoming().role, incoming().roleLabel)
+          )
+        );
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'nama', 'nip', 'jabatan', 'bidang', 'role', 'roleLabel', 'active', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().active == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nama', 'nip', 'jabatan', 'bidang', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // BMD Assets Inventory
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.tersedia is bool;
+      allow create: if isAdmin() &&
+        isValidId(assetId) &&
+        isValidAsset(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(assetId) &&
+        isValidAsset(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'spesifikasi', 'nibar', 'jumlahTotal', 'kondisiDefault',
+          'kategori', 'lokasiPenyimpanan', 'tersedia', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Loan Requests (Formulir 1 - 4 Workflow)
+    match /requests/{requestId} {
+      function canReadThisRequest(reqData) {
+        return isAdmin() ||
+          isStaffReviewer() ||
+          (isActiveUser() && (reqData.ownerUid == request.auth.uid || reqData.ownerBidang == currentUserBidang()));
+      }
+
+      function isNotTerminal() {
+        return !(existing().status in ['Ditolak', 'Tidak Dapat Diproses', 'Selesai / Dikembalikan']);
+      }
+
+      function isPemohonOwnerOrBidang() {
+        return isUserRole('pemohon') &&
+          (existing().ownerUid == request.auth.uid || existing().ownerBidang == currentUserBidang());
+      }
+
+      allow get: if isValidId(requestId) && canReadThisRequest(existing());
+      allow list: if isActiveUser() && (
+        isAdmin() ||
+        isStaffReviewer() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.ownerBidang == currentUserBidang()
+      );
+
+      allow create: if isSignedIn() &&
+        isActiveUser() &&
+        (isUserRole('pemohon') || isAdmin()) &&
+        isValidId(requestId) &&
+        isValidLoanRequest(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'Diajukan' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !('formulir2A' in incoming()) &&
+        !('formulir2B' in incoming()) &&
+        !('formulir3' in incoming()) &&
+        !('formulir4A' in incoming()) &&
+        !('formulir4B' in incoming()) &&
+        (
+          !('assetId' in incoming().formulir1.barang) ||
+          incoming().formulir1.barang.assetId == '' ||
+          exists(/databases/$(database)/documents/assets/$(incoming().formulir1.barang.assetId))
+        );
+
+      allow update: if isSignedIn() &&
+        isActiveUser() &&
+        isValidId(requestId) &&
+        isValidLoanRequest(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().nomorPermohonan == existing().nomorPermohonan &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isNotTerminal() &&
+            (
+              // Action 1: Edit Formulir 1
+              (
+                isPemohonOwnerOrBidang() &&
+                existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
+                incoming().status == 'Diajukan' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir1', 'status', 'updatedAt'])
+              ) ||
+              // Action 2: Verifikasi Formulir 2A
+              (
+                isUserRole('pengurus_barang') &&
+                existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
+                incoming().status in [
+                  'Terverifikasi (Menunggu Persetujuan Kasubbag)',
+                  'Dikembalikan untuk Dilengkapi',
+                  'Tidak Dapat Diproses'
+                ] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2A', 'status', 'updatedAt'])
+              ) ||
+              // Action 3A: Formulir 2B Rejected
+              (
+                isUserRole('kasubbag_umpeg') &&
+                existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
+                incoming().formulir2B.keputusan == 'Ditolak' &&
+                incoming().status == 'Ditolak' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'status', 'updatedAt'])
+              ) ||
+              // Action 3B: Formulir 2B Approved (creates Formulir 3 draft)
+              (
+                isUserRole('kasubbag_umpeg') &&
+                existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
+                incoming().formulir2B.keputusan in ['Disetujui', 'Disetujui dengan Syarat'] &&
+                incoming().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+                'formulir3' in incoming() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'formulir3', 'status', 'updatedAt'])
+              ) ||
+              // Action 4: Paraf Berjenjang Formulir 3
+              (
+                existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+                incoming().status == existing().status &&
+                'formulir3' in existing() &&
+                'formulir3' in incoming() &&
+                incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
+                !('pengesahanKepalaDinas' in incoming().formulir3) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'updatedAt']) &&
+                (
+                  (
+                    isUserRole('pengurus_barang') &&
+                    !('parafPengurusBarang' in existing().formulir3) &&
+                    'parafPengurusBarang' in incoming().formulir3
+                  ) ||
+                  (
+                    isUserRole('kasubbag_umpeg') &&
+                    'parafPengurusBarang' in existing().formulir3 &&
+                    !('parafKasubbagUmpeg' in existing().formulir3) &&
+                    'parafKasubbagUmpeg' in incoming().formulir3
+                  ) ||
+                  (
+                    isUserRole('sekretaris') &&
+                    'parafPengurusBarang' in existing().formulir3 &&
+                    'parafKasubbagUmpeg' in existing().formulir3 &&
+                    !('parafSekretaris' in existing().formulir3) &&
+                    'parafSekretaris' in incoming().formulir3
+                  )
+                )
+              ) ||
+              // Action 5: Pengesahan Akhir Kepala Dinas Formulir 3
+              (
+                isUserRole('kepala_dinas') &&
+                existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+                'formulir3' in existing() &&
+                incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
+                'parafPengurusBarang' in existing().formulir3 &&
+                'parafKasubbagUmpeg' in existing().formulir3 &&
+                'parafSekretaris' in existing().formulir3 &&
+                'pengesahanKepalaDinas' in incoming().formulir3 &&
+                incoming().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'status', 'updatedAt'])
+              ) ||
+              // Action 6: Serah Terima Formulir 4A
+              (
+                isUserRole('pengurus_barang') &&
+                existing().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
+                incoming().status == 'Sedang Dipinjam' &&
+                'formulir4A' in incoming() &&
+                'handoverAt' in incoming() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir4A', 'handoverAt', 'status', 'updatedAt'])
+              ) ||
+              // Action 7: Tandai Pengembalian oleh Pemohon
+              (
+                isPemohonOwnerOrBidang() &&
+                existing().status == 'Sedang Dipinjam' &&
+                incoming().status == 'Menunggu Konfirmasi Pengembalian' &&
+                incoming().pemohonMarkedReturn == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'pemohonMarkedReturn', 'pemohonMarkedReturnAt', 'status', 'updatedAt'
+                ])
+              ) ||
+              // Action 8: Penerimaan Kembali Formulir 4B
+              (
+                isUserRole('pengurus_barang') &&
+                existing().status in ['Sedang Dipinjam', 'Menunggu Konfirmasi Pengembalian'] &&
+                incoming().status == 'Selesai / Dikembalikan' &&
+                'formulir4B' in incoming() &&
+                'returnedAt' in incoming() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['formulir4B', 'returnedAt', 'status', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isActiveUser() &&
+        isValidId(requestId) &&
+        (isAdmin() || isUserRole('pengurus_barang') || isUserRole('kasubbag_umpeg'));
+
+      // Immutable Audit Logs Subcollection (Master Gate checks parent request)
+      match /activityLogs/{logId} {
+        allow get, list: if isValidId(requestId) &&
+          exists(/databases/$(database)/documents/requests/$(requestId)) &&
+          canReadThisRequest(get(/databases/$(database)/documents/requests/$(requestId)).data);
+        allow create: if isSignedIn() &&
+          isActiveUser() &&
+          isValidId(requestId) &&
+          isValidId(logId) &&
+          isValidActivityLog(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().timestamp == request.time &&
+          exists(/databases/$(database)/documents/requests/$(requestId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Scoped Notifications
+    match /notifications/{notifId} {
+      function isNotifRecipient(n) {
+        return isAdmin() ||
+          n.targetUserId == request.auth.uid ||
+          (
+            isActiveUser() && (
+              (currentUserRole() == 'pemohon' && n.recipientKey == ('bidang:' + currentUserBidang())) ||
+              (currentUserRole() != 'pemohon' && n.recipientKey == ('role:' + currentUserRole()))
+            )
+          );
+      }
+
+      allow get: if isValidId(notifId) && isNotifRecipient(existing());
+      allow list: if isActiveUser() && (
+        isAdmin() ||
+        resource.data.targetUserId == request.auth.uid ||
+        (currentUserRole() == 'pemohon' && resource.data.recipientKey == ('bidang:' + currentUserBidang())) ||
+        (currentUserRole() != 'pemohon' && resource.data.recipientKey == ('role:' + currentUserRole()))
+      );
+      allow create: if isSignedIn() &&
+        isActiveUser() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || exists(/databases/$(database)/documents/requests/$(incoming().requestId)));
+      allow update: if isSignedIn() &&
+        isActiveUser() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        isNotifRecipient(existing()) &&
+        incoming().read == true &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() &&
+        isActiveUser() &&
+        isValidId(notifId) &&
+        (isAdmin() || isUserRole('pengurus_barang') || isUserRole('kasubbag_umpeg'));
+    }
+
+    // Public PII-free Portal Summary
+    match /public_summary/{docId} {
+      allow get: if docId == 'portal';
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+        isActiveUser() &&
+        docId == 'portal' &&
+        isValidPublicSummary(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && docId == 'portal';
+    }
+
+    // Public PII-free TTE Verification Registry
+    match /tte_registry/{kodeVerifikasi} {
+      allow get: if isValidId(kodeVerifikasi);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isActiveUser() &&
+        (isUserRole('kepala_dinas') || isAdmin()) &&
+        isValidId(kodeVerifikasi) &&
+        isValidTteRecord(incoming(), kodeVerifikasi) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(kodeVerifikasi);
+    }
+
+    // Public PII-free SHA-256 -> kodeVerifikasi lookup index
+    match /tte_hashes/{hashSha256} {
+      allow get: if isValidId(hashSha256);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isActiveUser() &&
+        (isUserRole('kepala_dinas') || isAdmin()) &&
+        isValidId(hashSha256) &&
+        isValidTteHashLookup(incoming()) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/tte_registry/$(incoming().kodeVerifikasi));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(hashSha256);
+    }
+  }
+}

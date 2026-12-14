@@ -5,6 +5,7 @@ import {
   Bell,
   CheckCheck,
   Clock,
+  Database,
   FileText,
   History,
   LogOut,
@@ -15,9 +16,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { formatTanggalIndonesia, formatTanggalSingkat } from '../constants/officialData';
-import type { AppNotification, AssetItem, AuthUser, LoanRequest } from '../types';
-import { apiFetch } from '../utils/api';
+import { BIDANG_OPTIONS, formatTanggalIndonesia, formatTanggalSingkat } from '../constants/officialData';
+import {
+  deleteLoanRequest,
+  fetchActivityLogsForRequest,
+  fetchAssets,
+  fetchNotificationsForUser,
+  fetchRequestsForUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../services/firestoreService';
+import { seedInitialSipasData } from '../services/seedData';
+import type { ActivityLogEntry, AppNotification, AssetItem, AuthUser, LoanRequest, UserRole } from '../types';
 import { Formulir1View } from './Formulir1View';
 import { Formulir2View } from './Formulir2View';
 import { Formulir3View } from './Formulir3View';
@@ -30,6 +40,7 @@ interface WorkspaceDashboardProps {
   onLogout: () => void;
   onOpenVerifyTte: (code?: string) => void;
   onOpenBlankForms: (formNum?: 1 | 2 | 3 | 4) => void;
+  onSwitchSimulatedRole?: (role: UserRole, bidang?: string) => void;
 }
 
 type MainSection = 'requests' | 'reports' | 'admin';
@@ -41,12 +52,15 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onLogout,
   onOpenVerifyTte,
   onOpenBlankForms,
+  onSwitchSimulatedRole,
 }) => {
   const [section, setSection] = useState<MainSection>('requests');
   const [requests, setRequests] = useState<LoanRequest[]>([]);
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [logsByRequest, setLogsByRequest] = useState<Record<string, ActivityLogEntry[]>>({});
   const [loading, setLoading] = useState(true);
+  const [seedingInitial, setSeedingInitial] = useState(false);
   const [error, setError] = useState('');
 
   // List filters
@@ -62,38 +76,61 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
 
-  // Delete request confirmation modal (Khusus Pengurus Barang & Kasubbag Umpeg)
+  // Delete request confirmation modal (Khusus Pengurus Barang, Kasubbag Umpeg, dan Administrator)
   const [deleteTarget, setDeleteTarget] = useState<LoanRequest | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
 
-  const canDeleteRequest = user.role === 'pengurus_barang' || user.role === 'kasubbag_umpeg';
+  const isActualAdmin = (user.trueRole || user.role) === 'admin';
+  const canDeleteRequest = user.role === 'pengurus_barang' || user.role === 'kasubbag_umpeg' || isActualAdmin;
 
   const fetchAllWorkspaceData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [reqRes, assetRes, notifRes] = await Promise.all([
-        apiFetch<{ requests: LoanRequest[] }>('/api/requests'),
-        apiFetch<{ assets: AssetItem[] }>('/api/assets'),
-        apiFetch<{ notifications: AppNotification[] }>('/api/notifications'),
+      const [reqList, assetList, notifList] = await Promise.all([
+        fetchRequestsForUser(user),
+        fetchAssets(),
+        fetchNotificationsForUser(user),
       ]);
-      setRequests(reqRes.requests);
-      setAssets(assetRes.assets);
-      setNotifications(notifRes.notifications);
+      setRequests(reqList);
+      setAssets(assetList);
+      setNotifications(notifList);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data ruang kerja.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user.id, user.role, user.bidang, user.trueRole]);
 
   useEffect(() => {
     void fetchAllWorkspaceData();
   }, [fetchAllWorkspaceData]);
 
-  const selectedRequest = requests.find((r) => r.id === selectedRequestId) || null;
+  const loadLogsForRequest = useCallback(async (requestId: string) => {
+    try {
+      const entries = await fetchActivityLogsForRequest(requestId);
+      setLogsByRequest((prev) => ({ ...prev, [requestId]: entries }));
+    } catch {
+      // ignore non-fatal log error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedRequestId) {
+      void loadLogsForRequest(selectedRequestId);
+    }
+  }, [selectedRequestId, loadLogsForRequest]);
+
+  const baseSelectedRequest = requests.find((r) => r.id === selectedRequestId) || null;
+  const selectedRequest: LoanRequest | null = baseSelectedRequest
+    ? {
+        ...baseSelectedRequest,
+        activityLog: logsByRequest[baseSelectedRequest.id] || baseSelectedRequest.activityLog,
+      }
+    : null;
+
   const unreadCount = notifications.filter((n) => !n.read).length;
   const visibleNotifications = notifFilter === 'unread' ? notifications.filter((n) => !n.read) : notifications;
 
@@ -101,7 +138,6 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setCreatingNew(false);
     setSection('requests');
     setSelectedRequestId(req.id);
-    // Automatically jump to the most relevant tab for current status & user role
     if (req.status === 'Diajukan' || req.status === 'Dikembalikan untuk Dilengkapi') {
       setActiveTab(user.role === 'pengurus_barang' && req.status === 'Diajukan' ? 'f2' : 'f1');
     } else if (req.status === 'Terverifikasi (Menunggu Persetujuan Kasubbag)') {
@@ -124,7 +160,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setNotifOpen(false);
     if (!notif.read) {
       try {
-        await apiFetch(`/api/notifications/${notif.id}/read`, { method: 'POST' });
+        await markNotificationRead(notif.id);
         setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
       } catch {
         // Ignore non-fatal read mark failure
@@ -140,7 +176,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
 
   const handleMarkAllRead = async () => {
     try {
-      await apiFetch('/api/notifications/read-all', { method: 'POST' });
+      await markAllNotificationsRead(notifications);
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     } catch {
       // ignore
@@ -150,7 +186,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const handleRequestUpdated = async (updated: LoanRequest) => {
     setCreatingNew(false);
     setSelectedRequestId(updated.id);
-    await fetchAllWorkspaceData();
+    await Promise.all([fetchAllWorkspaceData(), loadLogsForRequest(updated.id)]);
   };
 
   const handleConfirmDeleteRequest = async () => {
@@ -158,14 +194,12 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setDeleting(true);
     setDeleteError('');
     try {
-      const res = await apiFetch<{ ok: boolean; deletedId: string; message: string }>(
-        `/api/requests/${encodeURIComponent(deleteTarget.id)}`,
-        { method: 'DELETE' }
-      );
+      const deletedNomor = deleteTarget.nomorPermohonan;
+      await deleteLoanRequest(user, deleteTarget.id);
       if (selectedRequestId === deleteTarget.id) {
         setSelectedRequestId(null);
       }
-      setActionNotice(res.message || `Permohonan ${deleteTarget.nomorPermohonan} berhasil dihapus.`);
+      setActionNotice(`Permohonan ${deletedNomor} berhasil dihapus dari Firestore.`);
       setDeleteTarget(null);
       await fetchAllWorkspaceData();
     } catch (err) {
@@ -175,7 +209,20 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     }
   };
 
-  // Active warnings summary for banner
+  const handleSeedInitialData = async () => {
+    setSeedingInitial(true);
+    setError('');
+    try {
+      await seedInitialSipasData(user);
+      setActionNotice('Data awal (10 Aset BMD, 4 contoh berkas, notifikasi, & TTE) berhasil dimuat ke Firestore.');
+      await fetchAllWorkspaceData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat data awal ke Firestore.');
+    } finally {
+      setSeedingInitial(false);
+    }
+  };
+
   const slaBreaches = requests.filter(
     (r) =>
       r.sla?.melewati1HariKerja &&
@@ -231,7 +278,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               >
                 Rekap Laporan
               </button>
-              {user.role === 'admin' && (
+              {isActualAdmin && (
                 <button
                   type="button"
                   onClick={() => setSection('admin')}
@@ -371,7 +418,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           >
             Rekap Laporan
           </button>
-          {user.role === 'admin' && (
+          {isActualAdmin && (
             <button
               type="button"
               onClick={() => setSection('admin')}
@@ -386,7 +433,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
         </div>
       </header>
 
-      {/* Demo Mode Banner */}
+      {/* Demo Mode Banner (only shown if explicitly in demo mode) */}
       {demoMode && (
         <div className="no-print bg-amber-50 border-b border-amber-200 text-amber-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 text-xs flex items-center justify-between gap-2">
@@ -394,6 +441,50 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <strong>Mode Demo, data tidak tersimpan permanen</strong> — Belum terhubung ke database eksternal.
             </span>
             <span className="hidden sm:inline text-amber-800">{user.bidang}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Role Simulation Switcher */}
+      {isActualAdmin && onSwitchSimulatedRole && (
+        <div className="no-print bg-slate-900 text-slate-100 border-b border-slate-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <Database className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="font-semibold text-amber-300">Simulasi Peran Administrator:</span>
+              <span className="text-slate-300 hidden sm:inline">
+                Uji penuh alur persetujuan 4 formulir langsung dari akun Admin.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={user.role}
+                onChange={(e) => onSwitchSimulatedRole(e.target.value as UserRole, user.bidang)}
+                aria-label="Pilih simulasi peran"
+                className="px-2.5 py-1 text-xs bg-slate-800 border border-slate-700 text-white rounded"
+              >
+                <option value="admin">Administrator Sistem</option>
+                <option value="pemohon">Pemohon Bidang</option>
+                <option value="pengurus_barang">Pengurus Barang (Hj. AMINAH, SE)</option>
+                <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian (HJ. NINA DELWINA)</option>
+                <option value="sekretaris">Sekretaris Dinas (Dra. Hj. Norhayati)</option>
+                <option value="kepala_dinas">Kepala Dinas (WINDIASTI KARTIKA)</option>
+              </select>
+              {user.role === 'pemohon' && (
+                <select
+                  value={BIDANG_OPTIONS.includes(user.bidang) ? user.bidang : BIDANG_OPTIONS[0]}
+                  onChange={(e) => onSwitchSimulatedRole('pemohon', e.target.value)}
+                  aria-label="Pilih unit bidang simulasi"
+                  className="px-2.5 py-1 text-xs bg-slate-800 border border-slate-700 text-white rounded max-w-[260px]"
+                >
+                  {BIDANG_OPTIONS.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -435,6 +526,25 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {isActualAdmin && !loading && assets.length === 0 && (
+          <div className="no-print mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="text-blue-950">
+              <p className="font-bold">Database Firestore Terhubung (Belum Ada Data Awal)</p>
+              <p className="mt-0.5 text-blue-900">
+                Muat 10 jenis aset BMD resmi, 4 contoh permohonan, notifikasi, dan arsip TTE verifikasi ke Firestore.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={seedingInitial}
+              onClick={() => void handleSeedInitialData()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {seedingInitial ? 'Memuat Data Awal...' : 'Muat Data Awal (10 Aset BMD & Contoh)'}
+            </button>
+          </div>
+        )}
+
         {actionNotice && (
           <div className="no-print mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900 flex items-center justify-between gap-3">
             <span>{actionNotice}</span>
@@ -483,6 +593,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             <Formulir1View
               user={user}
               assets={assets}
+              requests={requests}
               onSaved={(created) => void handleRequestUpdated(created)}
               onCancelCreate={() => setCreatingNew(false)}
             />
@@ -610,6 +721,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <Formulir1View
                 user={user}
                 assets={assets}
+                requests={requests}
                 request={selectedRequest}
                 onSaved={(updated) => void handleRequestUpdated(updated)}
               />
@@ -644,25 +756,29 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Seluruh riwayat tindakan pada nomor permohonan {selectedRequest.nomorPermohonan} tersimpan permanen
-                    untuk akuntabilitas pengawasan Barang Milik Daerah.
+                    di Firestore untuk akuntabilitas pengawasan Barang Milik Daerah.
                   </p>
                 </div>
 
                 <div className="divide-y divide-slate-200">
-                  {selectedRequest.activityLog.map((log) => (
-                    <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">{log.action}</p>
-                        <p className="text-xs text-slate-700 mt-0.5">{log.detail}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Pelaku: {log.actorName} ({log.actorRoleLabel})
-                        </p>
+                  {selectedRequest.activityLog.length === 0 ? (
+                    <p className="py-4 text-xs text-slate-500">Memuat riwayat log audit...</p>
+                  ) : (
+                    selectedRequest.activityLog.map((log) => (
+                      <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">{log.action}</p>
+                          <p className="text-xs text-slate-700 mt-0.5">{log.detail}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Pelaku: {log.actorName} ({log.actorRoleLabel})
+                          </p>
+                        </div>
+                        <div className="text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                          {formatTanggalIndonesia(log.timestamp)}
+                        </div>
                       </div>
-                      <div className="text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">
-                        {formatTanggalIndonesia(log.timestamp)}
-                      </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -679,7 +795,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 </h1>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {user.role === 'pemohon'
-                    ? 'Anda hanya melihat permohonan milik bidang Anda (pembatasan ditegakkan di backend).'
+                    ? 'Anda hanya melihat permohonan milik bidang Anda (pembatasan ditegakkan di aturan keamanan Firestore).'
                     : 'Pantau, verifikasi, paraf, dan sahkan berkas permohonan peminjaman fasilitas kantor.'}
                 </p>
               </div>
@@ -754,7 +870,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   {loading ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-slate-500">
-                        Memuat daftar permohonan...
+                        Memuat daftar permohonan dari Firestore...
                       </td>
                     </tr>
                   ) : filteredRequests.length === 0 ? (
@@ -855,7 +971,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   <h3 id="delete-modal-title" className="text-sm sm:text-base font-bold text-slate-900">
                     Hapus Formulir Permohonan?
                   </h3>
-                  <p className="text-xs text-slate-500">Tindakan ini akan menghapus berkas dari daftar aktif.</p>
+                  <p className="text-xs text-slate-500">Tindakan ini akan menghapus berkas secara permanen dari Firestore.</p>
                 </div>
               </div>
               <button

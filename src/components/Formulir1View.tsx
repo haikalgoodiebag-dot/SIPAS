@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Send } from 'lucide-react';
 import { formatTanggalIndonesia, PERNYATAAN_KOMITMEN_F1 } from '../constants/officialData';
+import { createLoanRequest, updateFormulir1 } from '../services/firestoreService';
 import type { AssetItem, AuthUser, Formulir1Data, LoanRequest } from '../types';
-import { apiFetch } from '../utils/api';
+import { checkScheduleConflictFromLists } from '../utils/slaAndTte';
 import { FormPrintPreviewModal, PrintableFormulir1 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
 interface Formulir1ViewProps {
   user: AuthUser;
   assets: AssetItem[];
+  requests: LoanRequest[];
   request?: LoanRequest | null;
   onSaved: (updated: LoanRequest) => void;
   onCancelCreate?: () => void;
@@ -37,6 +39,7 @@ function defaultEndLocal(): string {
 export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   user,
   assets,
+  requests,
   request,
   onSaved,
   onCancelCreate,
@@ -92,28 +95,31 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       setConflictInfo(null);
       return;
     }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await apiFetch<{ conflict: boolean; message: string }>('/api/assets/check-conflict', {
-          method: 'POST',
-          body: JSON.stringify({
-            assetId: barang.assetId || undefined,
-            namaSpesifikasiBarang: barang.namaSpesifikasiBarang,
-            waktuMulai: new Date(barang.waktuMulai).toISOString(),
-            waktuSelesai: new Date(barang.waktuSelesai).toISOString(),
-            jumlahUnit: barang.jumlahUnit,
-            excludeRequestId: request?.id,
-          }),
-        });
-        setConflictInfo(res);
-      } catch {
-        setConflictInfo(null);
-      }
-    }, 300);
+    const startDate = new Date(barang.waktuMulai);
+    const endDate = new Date(barang.waktuSelesai);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      setConflictInfo(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const res = checkScheduleConflictFromLists(
+        assets,
+        requests,
+        barang.assetId || undefined,
+        barang.namaSpesifikasiBarang,
+        startDate.toISOString(),
+        endDate.toISOString(),
+        barang.jumlahUnit,
+        request?.id
+      );
+      setConflictInfo(res);
+    }, 200);
 
     return () => clearTimeout(timer);
   }, [
     canEdit,
+    assets,
+    requests,
     barang.assetId,
     barang.namaSpesifikasiBarang,
     barang.waktuMulai,
@@ -170,21 +176,15 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
 
     setSubmitting(true);
     try {
-      const data = isNew
-        ? await apiFetch<{ request: LoanRequest }>('/api/requests', {
-            method: 'POST',
-            body: JSON.stringify({ formulir1: payload }),
-          })
-        : await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir1`, {
-            method: 'PUT',
-            body: JSON.stringify({ formulir1: payload }),
-          });
+      const savedRequest = isNew
+        ? await createLoanRequest(user, payload, assets, requests)
+        : await updateFormulir1(user, request, payload, assets, requests);
       setSuccessMsg(
         isNew
-          ? `Permohonan ${data.request.nomorPermohonan} berhasil diajukan ke Pengurus Barang.`
+          ? `Permohonan ${savedRequest.nomorPermohonan} berhasil diajukan ke Pengurus Barang.`
           : 'Perubahan Formulir 1 berhasil disimpan dan diteruskan.'
       );
-      onSaved(data.request);
+      onSaved(savedRequest);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan Formulir 1.');
     } finally {

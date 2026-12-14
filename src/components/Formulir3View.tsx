@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { CheckCircle2, FileText, Lock, Printer, ShieldCheck } from 'lucide-react';
 import { formatTanggalIndonesia, KETENTUAN_SURAT_IZIN_F3 } from '../constants/officialData';
+import { submitFormulir3Paraf, submitFormulir3Pengesahan } from '../services/firestoreService';
 import type { AuthUser, LoanRequest } from '../types';
-import { apiFetch } from '../utils/api';
 import { OfficialKopSurat } from './OfficialCrest';
 import { FormPrintPreviewModal, PrintableFormulir3 } from './PrintableForms';
 import { QrCodeStamp } from './QrCodeStamp';
@@ -97,12 +97,9 @@ export const Formulir3View: React.FC<Formulir3ViewProps> = ({
     }
     setParafLoading(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir3/paraf`, {
-        method: 'POST',
-        body: JSON.stringify({ parafDataUrl: parafPadValue }),
-      });
+      const updated = await submitFormulir3Paraf(user, request, parafPadValue);
       setParafPadValue('');
-      onUpdated(data.request);
+      onUpdated(updated);
     } catch (err) {
       setParafError(err instanceof Error ? err.message : 'Gagal menyimpan paraf.');
     } finally {
@@ -118,14 +115,13 @@ export const Formulir3View: React.FC<Formulir3ViewProps> = ({
     }
     setKadisLoading(true);
     try {
-      const data = await apiFetch<{ request: LoanRequest }>(`/api/requests/${request.id}/formulir3/pengesahan`, {
-        method: 'POST',
-        body: JSON.stringify({
-          metode: kadisMetode,
-          ...(kadisMetode === 'Manual' ? { tandaTanganManualUrl: kadisManualSig } : {}),
-        }),
-      });
-      onUpdated(data.request);
+      const updated = await submitFormulir3Pengesahan(
+        user,
+        request,
+        kadisMetode,
+        kadisMetode === 'Manual' ? kadisManualSig : undefined
+      );
+      onUpdated(updated);
     } catch (err) {
       setKadisError(err instanceof Error ? err.message : 'Gagal mengesahkan Surat Izin.');
     } finally {

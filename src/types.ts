@@ -9,6 +9,7 @@ export type UserRole =
 export interface PublicUserOption {
   id: string;
   username: string;
+  email?: string;
   nama: string;
   nip: string;
   jabatan: string;
@@ -16,11 +17,13 @@ export interface PublicUserOption {
   role: UserRole;
   roleLabel: string;
   active: boolean;
+  authMode?: 'password' | 'google';
   demoPasswordHint?: string;
 }
 
 export interface AuthUser extends PublicUserOption {
   token?: string;
+  trueRole?: UserRole;
 }
 
 export interface AssetItem {

@@ -1,0 +1,486 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker dokumen hak akses administrator sistem SIPAS DISPERSIP.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Profil pengguna, unit bidang, dan penetapan peran resmi SIPAS DISPERSIP.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "jabatan": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "bidang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "pemohon", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
+        },
+        "roleLabel": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "email", "nama", "nip", "jabatan", "bidang", "role", "roleLabel", "active", "createdAt", "updatedAt"]
+    },
+    "AssetItem": {
+      "title": "AssetItem",
+      "description": "Daftar aset Barang Milik Daerah (BMD) yang dapat dipinjamkan.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "spesifikasi": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "nibar": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "jumlahTotal": {
+          "type": "number"
+        },
+        "kondisiDefault": {
+          "type": "string",
+          "enum": ["Baik", "Kurang Baik"]
+        },
+        "kategori": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "lokasiPenyimpanan": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tersedia": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nama", "spesifikasi", "nibar", "jumlahTotal", "kondisiDefault", "kategori", "lokasiPenyimpanan", "tersedia", "createdAt", "updatedAt"]
+    },
+    "LoanRequest": {
+      "title": "LoanRequest",
+      "description": "Berkas permohonan peminjaman aset terpadu Formulir 1 hingga Formulir 4.",
+      "type": "object",
+      "properties": {
+        "nomorPermohonan": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerBidang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Diajukan",
+            "Dikembalikan untuk Dilengkapi",
+            "Tidak Dapat Diproses",
+            "Terverifikasi (Menunggu Persetujuan Kasubbag)",
+            "Ditolak",
+            "Disetujui (Proses Paraf & Pengesahan Surat Izin)",
+            "Surat Izin Terbit (Siap Serah Terima)",
+            "Sedang Dipinjam",
+            "Menunggu Konfirmasi Pengembalian",
+            "Selesai / Dikembalikan"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "handoverAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "returnedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pemohonMarkedReturn": {
+          "type": "boolean"
+        },
+        "pemohonMarkedReturnAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "formulir1": {
+          "type": "object"
+        },
+        "formulir2A": {
+          "type": "object"
+        },
+        "formulir2B": {
+          "type": "object"
+        },
+        "formulir3": {
+          "type": "object"
+        },
+        "formulir4A": {
+          "type": "object"
+        },
+        "formulir4B": {
+          "type": "object"
+        }
+      },
+      "required": ["nomorPermohonan", "ownerUid", "ownerBidang", "status", "createdAt", "updatedAt", "formulir1"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Jejak audit aktivitas permanen yang tidak dapat diubah atau dihapus.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "actorRoleLabel": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "immutable": {
+          "type": "boolean"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorName", "actorRoleLabel", "action", "detail", "immutable", "timestamp"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Notifikasi layanan aktif per peran dan bidang.",
+      "type": "object",
+      "properties": {
+        "recipientKey": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "targetUserId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": ["admin", "pemohon", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
+        },
+        "targetBidang": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nomorPermohonan": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["recipientKey", "targetUserId", "targetRole", "targetBidang", "requestId", "nomorPermohonan", "title", "message", "severity", "read", "createdAt"]
+    },
+    "PublicSummary": {
+      "title": "PublicSummary",
+      "description": "Ringkasan portal layanan publik tanpa data pribadi pegawai.",
+      "type": "object",
+      "properties": {
+        "standarLayananLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "antreanTindakLanjut": {
+          "type": "number"
+        },
+        "melewati1HariKerja": {
+          "type": "number"
+        },
+        "keterlambatanPengembalian": {
+          "type": "number"
+        },
+        "totalPermohonanAktif": {
+          "type": "number"
+        },
+        "suratIzinTerbit": {
+          "type": "number"
+        },
+        "pengingatAktif": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["standarLayananLabel", "antreanTindakLanjut", "melewati1HariKerja", "keterlambatanPengembalian", "totalPermohonanAktif", "suratIzinTerbit", "pengingatAktif", "updatedAt"]
+    },
+    "TteRecord": {
+      "title": "TteRecord",
+      "description": "Arsip publik verifikasi TTE Surat Izin resmi tanpa data pribadi peminjam.",
+      "type": "object",
+      "properties": {
+        "nomorPermohonan": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "nomorSuratIzin": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "kodeVerifikasi": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hashSha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "metode": {
+          "type": "string",
+          "enum": ["TTE", "Manual"]
+        },
+        "namaKepalaDinas": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "nipKepalaDinas": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "waktuPengesahan": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "unitPemohon": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "namaBarang": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "nibarEbmd": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "jumlahUnit": {
+          "type": "number"
+        },
+        "waktuMulai": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "waktuSelesai": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lokasiPenggunaan": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "catatanKeaslian": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nomorPermohonan",
+        "nomorSuratIzin",
+        "kodeVerifikasi",
+        "hashSha256",
+        "metode",
+        "namaKepalaDinas",
+        "nipKepalaDinas",
+        "waktuPengesahan",
+        "unitPemohon",
+        "namaBarang",
+        "nibarEbmd",
+        "jumlahUnit",
+        "waktuMulai",
+        "waktuSelesai",
+        "lokasiPenggunaan",
+        "catatanKeaslian",
+        "createdAt"
+      ]
+    },
+    "TteHashLookup": {
+      "title": "TteHashLookup",
+      "description": "Indeks lookup langsung sidik SHA-256 ke kodeVerifikasi tanpa query list publik.",
+      "type": "object",
+      "properties": {
+        "kodeVerifikasi": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["kodeVerifikasi", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Daftar UID administrator terpercaya."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Profil pengguna SIPAS DISPERSIP beserta peran dan unit bidang."
+    },
+    "/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/AssetItem" },
+      "description": "Daftar aset dan fasilitas kantor BMD yang dapat dipinjam."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/LoanRequest" },
+      "description": "Berkas permohonan peminjaman aset Formulir 1-4."
+    },
+    "/requests/{requestId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Subkoleksi log aktivitas permanen (append-only, tidak dapat diubah atau dihapus)."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Notifikasi antrean dan peringatan SLA/keterlambatan terarah per peran/bidang."
+    },
+    "/public_summary/{docId}": {
+      "schema": { "$ref": "#/entities/PublicSummary" },
+      "description": "Dokumen tunggal (portal) indikator layanan publik bebas data pribadi."
+    },
+    "/tte_registry/{kodeVerifikasi}": {
+      "schema": { "$ref": "#/entities/TteRecord" },
+      "description": "Registri publik verifikasi keaslian Surat Izin TTE berdasarkan kode verifikasi."
+    },
+    "/tte_hashes/{hashSha256}": {
+      "schema": { "$ref": "#/entities/TteHashLookup" },
+      "description": "Indeks lookup sidik SHA-256 ke kodeVerifikasi untuk verifikasi TTE tanpa list publik."
+    }
+  }
+}
