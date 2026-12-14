@@ -3,7 +3,7 @@ import { CheckCircle2, FileText, Printer } from 'lucide-react';
 import { formatTanggalIndonesia, UNSUR_PEMERIKSAAN_F2A } from '../constants/officialData';
 import type { AuthUser, LoanRequest, PemeriksaanUnsurItem } from '../types';
 import { apiFetch } from '../utils/api';
-import { PrintableFormulir2 } from './PrintableForms';
+import { FormPrintPreviewModal, PrintableFormulir2 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
 interface Formulir2ViewProps {
@@ -47,12 +47,40 @@ export const Formulir2View: React.FC<Formulir2ViewProps> = ({ user, request, onU
   const [err2B, setErr2B] = useState('');
 
   const [printVariant, setPrintVariant] = useState<'filled' | 'blank'>('filled');
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
-    setTimeout(() => {
-      window.print();
-    }, 60);
+    setPreviewOpen(true);
+  };
+
+  const previewRequest: LoanRequest = {
+    ...request,
+    formulir2A:
+      request.formulir2A ||
+      (canEdit2A
+        ? {
+            pemeriksaan,
+            catatan: catatan2A,
+            statusVerifikasi: status2A || 'Dapat diproses',
+            tandaTanganPengurusBarang: sig2A,
+            namaPemeriksa: 'Hj. AMINAH, SE',
+            nipPemeriksa: '197712102007012018',
+            waktuVerifikasi: '',
+          }
+        : undefined),
+    formulir2B:
+      request.formulir2B ||
+      (canEdit2B
+        ? {
+            keputusan: keputusan2B || 'Disetujui',
+            alasanAtauSyarat: alasan2B,
+            tandaTanganKasubbag: sig2B,
+            namaPejabat: 'HJ. NINA DELWINA, S.I.KOM',
+            nipPejabat: '198212042009032008',
+            waktuPersetujuan: '',
+          }
+        : undefined),
   };
 
   const handleSubmit2A = async (e: React.FormEvent) => {
@@ -116,8 +144,17 @@ export const Formulir2View: React.FC<Formulir2ViewProps> = ({ user, request, onU
 
   return (
     <>
+      <FormPrintPreviewModal
+        key={previewOpen ? `f2_${printVariant}_${request.id}` : 'f2_closed'}
+        isOpen={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        formNumber={2}
+        request={previewRequest}
+        initialVariant={printVariant}
+      />
+
       <div className="print-sheet-only">
-        <PrintableFormulir2 request={request} blank={printVariant === 'blank'} />
+        <PrintableFormulir2 request={previewRequest} blank={printVariant === 'blank'} />
       </div>
 
       <div className="screen-only bg-white border border-slate-200 rounded-lg p-5 sm:p-8 space-y-8">

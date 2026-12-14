@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Send } from 'luci
 import { formatTanggalIndonesia, PERNYATAAN_KOMITMEN_F1 } from '../constants/officialData';
 import type { AssetItem, AuthUser, Formulir1Data, LoanRequest } from '../types';
 import { apiFetch } from '../utils/api';
-import { PrintableFormulir1 } from './PrintableForms';
+import { FormPrintPreviewModal, PrintableFormulir1 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
 interface Formulir1ViewProps {
@@ -79,12 +79,11 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [printVariant, setPrintVariant] = useState<'filled' | 'blank'>(isNew ? 'blank' : 'filled');
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
-    setTimeout(() => {
-      window.print();
-    }, 60);
+    setPreviewOpen(true);
   };
 
   useEffect(() => {
@@ -219,6 +218,15 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
 
   return (
     <>
+      <FormPrintPreviewModal
+        key={previewOpen ? `f1_${printVariant}_${request?.id || 'draft'}` : 'f1_closed'}
+        isOpen={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        formNumber={1}
+        request={draftPreviewRequest}
+        initialVariant={printVariant}
+      />
+
       {/* Exact Printable A4 Sheet (Blank or Filled) */}
       <div className="print-sheet-only">
         <PrintableFormulir1 request={draftPreviewRequest} blank={printVariant === 'blank'} />

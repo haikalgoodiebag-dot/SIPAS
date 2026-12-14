@@ -3,7 +3,7 @@ import { AlertTriangle, Camera, CheckCircle2, FileText, Lock, Printer } from 'lu
 import { formatTanggalIndonesia } from '../constants/officialData';
 import type { AuthUser, LoanRequest } from '../types';
 import { apiFetch, compressImageFileToDataUrl } from '../utils/api';
-import { PrintableFormulir4 } from './PrintableForms';
+import { FormPrintPreviewModal, PrintableFormulir4 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
 
 interface Formulir4ViewProps {
@@ -60,12 +60,50 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
   const [err4B, setErr4B] = useState('');
 
   const [printVariant, setPrintVariant] = useState<'filled' | 'blank'>('filled');
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
-    setTimeout(() => {
-      window.print();
-    }, 60);
+    setPreviewOpen(true);
+  };
+
+  const previewRequest: LoanRequest = {
+    ...request,
+    formulir4A:
+      request.formulir4A ||
+      (canFill4A
+        ? {
+            fotoKondisiAwal: fotoAwal,
+            kondisiFasilitas,
+            kelengkapan: kelengkapanAwal,
+            catatanKondisiAwal: catatanAwal,
+            tandaTanganPengurusBarang: sig4APB,
+            tandaTanganPemohon: sig4APemohon,
+            namaPengurusBarang: 'Hj. AMINAH, SE',
+            nipPengurusBarang: '197712102007012018',
+            namaPenerima,
+            waktuSerahTerima: '',
+          }
+        : undefined),
+    formulir4B:
+      request.formulir4B ||
+      (canFill4B
+        ? {
+            fotoKondisiAkhir: fotoAkhir,
+            kondisiAkhir,
+            kelengkapan: kelengkapanAkhir,
+            catatanKondisiAkhir: catatanAkhir,
+            tandaTanganPengurusBarang: sig4BPB,
+            tandaTanganPemohon: sig4BPemohon,
+            adaInsiden: adaInsiden || 'Tidak',
+            uraianKejadian,
+            tindakanAwal,
+            namaPengurusBarang: 'Hj. AMINAH, SE',
+            nipPengurusBarang: '197712102007012018',
+            namaPengembali,
+            waktuPengembalian: '',
+          }
+        : undefined),
   };
 
   const handlePhotoUpload = async (
@@ -175,6 +213,14 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
   if (!suratIzinTerbit) {
     return (
       <>
+        <FormPrintPreviewModal
+          key={previewOpen ? `f4_locked_${request.id}` : 'f4_locked_closed'}
+          isOpen={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          formNumber={4}
+          request={previewRequest}
+          initialVariant="blank"
+        />
         <div className="print-sheet-only">
           <PrintableFormulir4 blank />
         </div>
@@ -204,8 +250,17 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
 
   return (
     <>
+      <FormPrintPreviewModal
+        key={previewOpen ? `f4_${printVariant}_${request.id}` : 'f4_closed'}
+        isOpen={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        formNumber={4}
+        request={previewRequest}
+        initialVariant={printVariant}
+      />
+
       <div className="print-sheet-only">
-        <PrintableFormulir4 request={request} blank={printVariant === 'blank'} />
+        <PrintableFormulir4 request={previewRequest} blank={printVariant === 'blank'} />
       </div>
 
       <div className="screen-only bg-white border border-slate-200 rounded-lg p-5 sm:p-8 space-y-8">

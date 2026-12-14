@@ -4,7 +4,7 @@ import { formatTanggalIndonesia, KETENTUAN_SURAT_IZIN_F3 } from '../constants/of
 import type { AuthUser, LoanRequest } from '../types';
 import { apiFetch } from '../utils/api';
 import { OfficialKopSurat } from './OfficialCrest';
-import { PrintableFormulir3 } from './PrintableForms';
+import { FormPrintPreviewModal, PrintableFormulir3 } from './PrintableForms';
 import { QrCodeStamp } from './QrCodeStamp';
 import { SignaturePad } from './SignaturePad';
 
@@ -32,17 +32,24 @@ export const Formulir3View: React.FC<Formulir3ViewProps> = ({
   const [kadisError, setKadisError] = useState('');
 
   const [printVariant, setPrintVariant] = useState<'filled' | 'blank'>('filled');
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
-    setTimeout(() => {
-      window.print();
-    }, 60);
+    setPreviewOpen(true);
   };
 
   if (!f3) {
     return (
       <>
+        <FormPrintPreviewModal
+          key={previewOpen ? `f3_locked_${request.id}` : 'f3_locked_closed'}
+          isOpen={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          formNumber={3}
+          request={request}
+          initialVariant="blank"
+        />
         <div className="print-sheet-only">
           <PrintableFormulir3 blank />
         </div>
@@ -130,6 +137,15 @@ export const Formulir3View: React.FC<Formulir3ViewProps> = ({
 
   return (
     <>
+      <FormPrintPreviewModal
+        key={previewOpen ? `f3_${printVariant}_${request.id}` : 'f3_closed'}
+        isOpen={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        formNumber={3}
+        request={request}
+        initialVariant={printVariant}
+      />
+
       <div className="print-sheet-only">
         <PrintableFormulir3 request={request} blank={printVariant === 'blank'} />
       </div>

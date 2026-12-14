@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Printer, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Download, Printer, X } from 'lucide-react';
 import {
   formatTanggalIndonesia,
   KETENTUAN_SURAT_IZIN_F3,
@@ -7,6 +8,7 @@ import {
   UNSUR_PEMERIKSAAN_F2A,
 } from '../constants/officialData';
 import type { LoanRequest } from '../types';
+import { downloadFormPdf } from '../utils/pdfForms';
 import { OfficialKopSurat } from './OfficialCrest';
 import { QrCodeStamp } from './QrCodeStamp';
 
@@ -842,29 +844,53 @@ interface BlankFormsModalProps {
 
 export const BlankFormsModal: React.FC<BlankFormsModalProps> = ({ isOpen, onClose, initialForm = 1 }) => {
   const [selectedForm, setSelectedForm] = useState<1 | 2 | 3 | 4>(initialForm);
+  const [downloading, setDownloading] = useState(false);
+  const [notice, setNotice] = useState('');
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0">
-      <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[94vh] flex flex-col shadow-xl print:max-h-none print:border-0 print:shadow-none">
+  const handleDownloadPdf = async () => {
+    setDownloading(true);
+    setNotice('');
+    try {
+      const fileName = await downloadFormPdf(selectedForm, { blank: true });
+      setNotice(`Berhasil mengunduh ${fileName}`);
+    } catch {
+      setNotice('Gagal membuat berkas PDF. Silakan gunakan tombol Cetak Printer.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return createPortal(
+    <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="print-modal-panel bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[94vh] flex flex-col shadow-xl">
         <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
           <div>
             <h2 className="text-sm sm:text-base font-bold text-[#0F294A]">
-              Cetak Blangko Formulir Kosong (Belum Diisi)
+              Cetak &amp; Unduh Blangko Formulir Kosong (Belum Diisi)
             </h2>
             <p className="text-xs text-slate-600">
-              Pilih formulir yang ingin dicetak dalam format blangko kosong siap isi manual.
+              Pilih formulir yang ingin diunduh sebagai PDF atau dicetak dalam format blangko kosong siap isi manual.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void handleDownloadPdf()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{downloading ? 'Menyiapkan PDF...' : `Unduh PDF Formulir ${selectedForm}`}</span>
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded-md cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Cetak Formulir {selectedForm} Kosong</span>
+              <span>Cetak Printer</span>
             </button>
             <button
               type="button"
@@ -877,29 +903,35 @@ export const BlankFormsModal: React.FC<BlankFormsModalProps> = ({ isOpen, onClos
           </div>
         </div>
 
-        <div className="no-print px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap gap-1.5">
-          {[1, 2, 3, 4].map((num) => (
-            <button
-              key={num}
-              type="button"
-              onClick={() => setSelectedForm(num as 1 | 2 | 3 | 4)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                selectedForm === num
-                  ? 'bg-[#0F294A] text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              Formulir {num}
-              {num === 1 && ' (Permohonan)'}
-              {num === 2 && ' (Verifikasi & Persetujuan)'}
-              {num === 3 && ' (Surat Ijin)'}
-              {num === 4 && ' (Serah Terima & Kembali)'}
-            </button>
-          ))}
+        <div className="no-print px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {[1, 2, 3, 4].map((num) => (
+              <button
+                key={num}
+                type="button"
+                onClick={() => {
+                  setSelectedForm(num as 1 | 2 | 3 | 4);
+                  setNotice('');
+                }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  selectedForm === num
+                    ? 'bg-[#0F294A] text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Formulir {num}
+                {num === 1 && ' (Permohonan)'}
+                {num === 2 && ' (Verifikasi & Persetujuan)'}
+                {num === 3 && ' (Surat Ijin)'}
+                {num === 4 && ' (Serah Terima & Kembali)'}
+              </button>
+            ))}
+          </div>
+          {notice && <span className="text-xs font-medium text-emerald-700">{notice}</span>}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 print:bg-white print:p-0 print:overflow-visible">
-          <div className="max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm p-6 sm:p-10 print:border-0 print:shadow-none print:p-0">
+        <div className="print-modal-scroll flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100">
+          <div className="print-modal-paper max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm p-6 sm:p-10">
             {selectedForm === 1 && <PrintableFormulir1 blank />}
             {selectedForm === 2 && <PrintableFormulir2 blank />}
             {selectedForm === 3 && <PrintableFormulir3 blank />}
@@ -907,6 +939,134 @@ export const BlankFormsModal: React.FC<BlankFormsModalProps> = ({ isOpen, onClos
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
+  );
+};
+
+interface FormPrintPreviewModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  formNumber: 1 | 2 | 3 | 4;
+  request?: LoanRequest | null;
+  initialVariant?: 'filled' | 'blank';
+}
+
+export const FormPrintPreviewModal: React.FC<FormPrintPreviewModalProps> = ({
+  isOpen,
+  onClose,
+  formNumber,
+  request,
+  initialVariant = 'filled',
+}) => {
+  const [variant, setVariant] = useState<'filled' | 'blank'>(initialVariant);
+  const [downloading, setDownloading] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const isBlank = variant === 'blank';
+  const formTitleMap: Record<1 | 2 | 3 | 4, string> = {
+    1: 'Formulir 1 — Permohonan Peminjaman Fasilitas Kantor',
+    2: 'Formulir 2 — Verifikasi dan Persetujuan',
+    3: 'Formulir 3 — Surat Ijin Penggunaan / Peminjaman',
+    4: 'Formulir 4 — Serah Terima & Pengembalian',
+  };
+
+  const handleDownloadPdf = async () => {
+    setDownloading(true);
+    setNotice('');
+    try {
+      const fileName = await downloadFormPdf(formNumber, { request, blank: isBlank });
+      setNotice(`Berhasil mengunduh ${fileName}`);
+    } catch {
+      setNotice('Gagal membuat berkas PDF. Silakan gunakan tombol Cetak Printer.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return createPortal(
+    <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="print-modal-panel bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[94vh] flex flex-col shadow-xl">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-[#0F294A]">{formTitleMap[formNumber]}</h2>
+            <p className="text-xs text-slate-600">
+              {isBlank
+                ? 'Pratinjau blangko kosong siap cetak untuk pengisian manual.'
+                : `Pratinjau berkas terisi (${request?.nomorPermohonan || 'Draf'}) siap unduh PDF atau cetak.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void handleDownloadPdf()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{downloading ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak Printer</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup pratinjau cetak"
+              className="p-2 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="no-print px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setVariant('filled');
+                setNotice('');
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                variant === 'filled' ? 'bg-[#0F294A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Formulir Terisi
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVariant('blank');
+                setNotice('');
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                variant === 'blank' ? 'bg-[#0F294A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Blangko Kosong
+            </button>
+          </div>
+          {notice && <span className="text-xs font-medium text-emerald-700">{notice}</span>}
+        </div>
+
+        <div className="print-modal-scroll flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100">
+          <div className="print-modal-paper max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm p-6 sm:p-10">
+            {formNumber === 1 && <PrintableFormulir1 request={request} blank={isBlank} />}
+            {formNumber === 2 && <PrintableFormulir2 request={request} blank={isBlank} />}
+            {formNumber === 3 && <PrintableFormulir3 request={request} blank={isBlank} />}
+            {formNumber === 4 && <PrintableFormulir4 request={request} blank={isBlank} />}
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 };
