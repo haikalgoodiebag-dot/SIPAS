@@ -9,6 +9,7 @@ import { apiFetch, setAuthToken } from './utils/api';
 export default function App() {
   const [summary, setSummary] = useState<PublicPortalSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [summaryError, setSummaryError] = useState('');
   const [user, setUser] = useState<AuthUser | null>(null);
 
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
@@ -19,11 +20,14 @@ export default function App() {
 
   const loadSummary = useCallback(async () => {
     setLoadingSummary(true);
+    setSummaryError('');
     try {
       const data = await apiFetch<PublicPortalSummary>('/api/public/summary');
       setSummary(data);
-    } catch {
-      // Keep graceful state if summary fails transiently
+    } catch (err) {
+      setSummaryError(
+        err instanceof Error ? err.message : 'Gagal terhubung ke layanan API SIPAS DISPERSIP.'
+      );
     } finally {
       setLoadingSummary(false);
     }
@@ -70,6 +74,8 @@ export default function App() {
           <LandingPortal
             summary={summary}
             loadingSummary={loadingSummary}
+            summaryError={summaryError}
+            onRetrySummary={() => void loadSummary()}
             onLoginSuccess={(loggedInUser) => setUser(loggedInUser)}
             onOpenVerifyTte={() => handleOpenVerifyTte()}
             onOpenBlankForms={handleOpenBlankForms}

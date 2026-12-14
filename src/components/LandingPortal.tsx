@@ -22,6 +22,8 @@ import { BanjarmasinCrestSvg } from './OfficialCrest';
 interface LandingPortalProps {
   summary: PublicPortalSummary | null;
   loadingSummary: boolean;
+  summaryError?: string;
+  onRetrySummary?: () => void;
   onLoginSuccess: (user: AuthUser) => void;
   onOpenVerifyTte: () => void;
   onOpenBlankForms: (formNum?: 1 | 2 | 3 | 4) => void;
@@ -32,6 +34,8 @@ const DEPO_ARSIP_PHOTO = '/assets/aistudio/Depo-Arsip-Depan-00_39a64ea5.jpg';
 export const LandingPortal: React.FC<LandingPortalProps> = ({
   summary,
   loadingSummary,
+  summaryError,
+  onRetrySummary,
   onLoginSuccess,
   onOpenVerifyTte,
   onOpenBlankForms,
@@ -240,6 +244,23 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                       </div>
                     )}
 
+                    {!loadingSummary && accounts.length === 0 && (
+                      <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
+                        <p className="font-semibold">
+                          {summaryError || 'Daftar akun pengguna gagal dimuat dari server API.'}
+                        </p>
+                        {onRetrySummary && (
+                          <button
+                            type="button"
+                            onClick={onRetrySummary}
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded cursor-pointer"
+                          >
+                            Muat Ulang Daftar Akun
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     <form onSubmit={handleLoginSubmit} className="space-y-4">
                       <div>
                         <label htmlFor="login-user-select" className="block text-xs font-semibold text-slate-800 mb-1.5">
@@ -254,7 +275,9 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                           }}
                           className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
                         >
-                          <option value="">-- Pilih Akun Pengguna --</option>
+                          <option value="">
+                            {loadingSummary ? 'Memuat daftar akun pengguna...' : '-- Pilih Akun Pengguna --'}
+                          </option>
                           <optgroup label="Pejabat Struktural &amp; Pengelola">
                             {pejabatAccounts.map((u) => (
                               <option key={u.id} value={u.id}>
