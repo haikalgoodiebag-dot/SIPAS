@@ -172,6 +172,22 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     setError('');
     setSuccessMsg('');
 
+    if (!identitas.nama.trim() || !identitas.nip.trim() || !identitas.jabatan.trim() || !identitas.unitKerja.trim() || !identitas.nomorWa.trim() || !identitas.namaAtasanLangsung.trim()) {
+      setError('Seluruh data identitas pemohon wajib diisi lengkap dan tidak boleh hanya spasi.');
+      return;
+    }
+    if (!barang.namaSpesifikasiBarang.trim() || !barang.nibarEbmd.trim() || !barang.keperluan.trim() || !barang.lokasiPenggunaan.trim()) {
+      setError('Rincian barang, NIBAR, keperluan, dan lokasi penggunaan wajib diisi lengkap.');
+      return;
+    }
+
+    const startDate = new Date(barang.waktuMulai);
+    const endDate = new Date(barang.waktuSelesai);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      setError('Waktu/tanggal selesai peminjaman harus valid dan lebih besar dari waktu mulai.');
+      return;
+    }
+
     if (!komitmen.every(Boolean)) {
       setError('Seluruh 6 butir pernyataan komitmen wajib dicentang sebelum mengajukan permohonan.');
       return;
@@ -189,8 +205,8 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       identitas,
       barang: {
         ...barang,
-        waktuMulai: new Date(barang.waktuMulai).toISOString(),
-        waktuSelesai: new Date(barang.waktuSelesai).toISOString(),
+        waktuMulai: startDate.toISOString(),
+        waktuSelesai: endDate.toISOString(),
       },
       komitmenDicentang: komitmen,
       tandaTanganPemohon: signature,
@@ -209,7 +225,19 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       );
       onSaved(savedRequest);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan Formulir 1.');
+      const raw = err instanceof Error ? err.message : 'Gagal menyimpan Formulir 1.';
+      if (raw.startsWith('{') && raw.includes('"operationType"')) {
+        try {
+          const parsed = JSON.parse(raw) as { error?: string; operationType?: string; path?: string };
+          setError(
+            `Gagal menyimpan ke Firestore (${parsed.operationType || 'write'} pada ${parsed.path || 'requests'}): ${parsed.error || 'Periksa kelengkapan isian atau izin akun Anda.'}`
+          );
+        } catch {
+          setError(raw);
+        }
+      } else {
+        setError(raw);
+      }
     } finally {
       setSubmitting(false);
     }

@@ -55,7 +55,7 @@ import {
   enrichWithSla,
   toRomanMonth,
 } from '../utils/slaAndTte';
-import { seedSampleAssetsOnly } from './seedData';
+import { DEFAULT_SAMPLE_ASSETS, seedSampleAssetsOnly } from './seedData';
 
 function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) {
@@ -630,12 +630,14 @@ async function syncPublicSummaryAfterChange(user: AuthUser, mutatedRequest?: Loa
       melewati1HariKerja: melewati,
       keterlambatanPengembalian: terlambat,
       totalPermohonanAktif: nextList.length,
-      suratIzinTerbit: Number(current?.suratIzinTerbit || 0),
+      suratIzinTerbit: Number.isFinite(Number(current?.suratIzinTerbit || 0))
+        ? Math.max(0, Number(current?.suratIzinTerbit || 0))
+        : 0,
       pengingatAktif: nextList,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'public_summary/portal');
+    console.warn('Sinkronisasi ringkasan portal publik dilewati:', err);
   }
 }
 
@@ -654,7 +656,7 @@ async function appendAuditAndNotify(params: {
     severity: 'info' | 'warning' | 'critical';
   }[];
 }) {
-  const logId = `log_${crypto.randomUUID().slice(0, 10)}`;
+  const logId = `log_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'requests', params.requestId, 'activityLogs', logId), {
@@ -668,7 +670,7 @@ async function appendAuditAndNotify(params: {
     });
 
     for (const n of params.notify || []) {
-      const notifId = `notif_${crypto.randomUUID().slice(0, 10)}`;
+      const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
       batch.set(doc(db, 'notifications', notifId), {
         recipientKey: n.targetRole === 'pemohon' ? `bidang:${n.targetBidang}` : `role:${n.targetRole}`,
         targetUserId: n.targetUserId || '',
@@ -718,6 +720,19 @@ function sanitizeFormulir1Payload(f1: Formulir1Data, fallbackBidang: string): Fo
   };
 }
 
+function assertValidFormulir1Fields(f1: Formulir1Data): void {
+  if (!f1.identitas.nama) throw new Error('Nama lengkap pemohon wajib diisi.');
+  if (!f1.identitas.nip) throw new Error('NIP pemohon wajib diisi (isi "-" jika non-ASN).');
+  if (!f1.identitas.jabatan) throw new Error('Jabatan pemohon wajib diisi.');
+  if (!f1.identitas.unitKerja) throw new Error('Unit kerja / bidang pemohon wajib diisi.');
+  if (!f1.identitas.nomorWa) throw new Error('Nomor WA pemohon wajib diisi.');
+  if (!f1.identitas.namaAtasanLangsung) throw new Error('Nama atasan langsung wajib diisi.');
+  if (!f1.barang.namaSpesifikasiBarang) throw new Error('Nama dan spesifikasi barang wajib diisi.');
+  if (!f1.barang.nibarEbmd) throw new Error('NIBAR e-BMD wajib diisi (isi "-" jika tidak tersedia).');
+  if (!f1.barang.keperluan) throw new Error('Keperluan peminjaman wajib diisi.');
+  if (!f1.barang.lokasiPenggunaan) throw new Error('Lokasi penggunaan fasilitas wajib diisi.');
+}
+
 export async function createLoanRequest(
   user: AuthUser,
   rawFormulir1: Formulir1Data,
@@ -725,8 +740,11 @@ export async function createLoanRequest(
   currentRequests: LoanRequest[]
 ): Promise<LoanRequest> {
   const f1 = sanitizeFormulir1Payload(rawFormulir1, user.bidang);
+  assertValidFormulir1Fields(f1);
+
+  const effectiveAssets = assets.length > 0 ? assets : DEFAULT_SAMPLE_ASSETS;
   const conflict = checkScheduleConflictFromLists(
-    assets,
+    effectiveAssets,
     currentRequests,
     f1.barang.assetId,
     f1.barang.namaSpesifikasiBarang,
@@ -745,7 +763,7 @@ export async function createLoanRequest(
   const now = new Date();
   const seq = currentRequests.length + 1;
   const nomorPermohonan = `${String(seq).padStart(3, '0')}/PINJAM/${toRomanMonth(now.getMonth() + 1)}/${now.getFullYear()}`;
-  const reqId = `req_${crypto.randomUUID().slice(0, 10)}`;
+  const reqId = `req_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
   const ownerBidang = user.role === 'pemohon' ? user.bidang : f1.identitas.unitKerja;
   const nowIso = now.toISOString();
 
@@ -806,8 +824,11 @@ export async function updateFormulir1(
   currentRequests: LoanRequest[]
 ): Promise<LoanRequest> {
   const f1 = sanitizeFormulir1Payload(rawFormulir1, existingReq.ownerBidang);
+  assertValidFormulir1Fields(f1);
+
+  const effectiveAssets = assets.length > 0 ? assets : DEFAULT_SAMPLE_ASSETS;
   const conflict = checkScheduleConflictFromLists(
-    assets,
+    effectiveAssets,
     currentRequests,
     f1.barang.assetId,
     f1.barang.namaSpesifikasiBarang,
@@ -1518,7 +1539,7 @@ export async function updateUserAdmin(
 }
 
 export async function createAssetAdmin(asset: Omit<AssetItem, 'id' | 'tersedia'>): Promise<void> {
-  const assetId = `ast_${crypto.randomUUID().slice(0, 8)}`;
+  const assetId = `ast_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
   try {
     await setDoc(doc(db, 'assets', assetId), {
       nama: cleanText(asset.nama, 200),

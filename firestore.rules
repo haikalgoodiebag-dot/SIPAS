@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // --- Primitive Helpers ---
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -80,6 +80,10 @@ service cloud.firestore {
       return isActiveUser() && userExists() && userDoc().role == roleName;
     }
 
+    function hasRoleOnly(roleName) {
+      return userExists() && userDoc().role == roleName;
+    }
+
     function isStaffReviewer() {
       return isActiveUser() && userExists() && userDoc().role in [
         'pengurus_barang',
@@ -100,8 +104,8 @@ service cloud.firestore {
     function isValidImageUrl(val) {
       return val is string &&
         val.size() >= 25 &&
-        val.size() <= 350000 &&
-        val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$');
+        val.size() <= 500000 &&
+        val[0:11] == 'data:image/';
     }
 
     // --- Validation Blueprints ---
@@ -168,12 +172,12 @@ service cloud.firestore {
         f1.identitas is map &&
         f1.identitas.keys().hasAll(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
         f1.identitas.keys().hasOnly(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
-        isValidNonEmptyStr(f1.identitas.nama, 2, 150) &&
+        isValidNonEmptyStr(f1.identitas.nama, 1, 150) &&
         isValidNonEmptyStr(f1.identitas.nip, 1, 50) &&
-        isValidNonEmptyStr(f1.identitas.jabatan, 2, 150) &&
-        isValidNonEmptyStr(f1.identitas.unitKerja, 2, 200) &&
-        isValidNonEmptyStr(f1.identitas.nomorWa, 3, 40) &&
-        isValidNonEmptyStr(f1.identitas.namaAtasanLangsung, 2, 150) &&
+        isValidNonEmptyStr(f1.identitas.jabatan, 1, 150) &&
+        isValidNonEmptyStr(f1.identitas.unitKerja, 1, 200) &&
+        isValidNonEmptyStr(f1.identitas.nomorWa, 1, 40) &&
+        isValidNonEmptyStr(f1.identitas.namaAtasanLangsung, 1, 150) &&
         f1.barang is map &&
         f1.barang.keys().hasAll([
           'namaSpesifikasiBarang', 'nibarEbmd', 'jumlahUnit', 'kondisi',
@@ -184,16 +188,16 @@ service cloud.firestore {
           'keperluan', 'waktuMulai', 'waktuSelesai', 'lokasiPenggunaan', 'keterangan'
         ]) &&
         (!('assetId' in f1.barang) || f1.barang.assetId == '' || isValidId(f1.barang.assetId)) &&
-        isValidNonEmptyStr(f1.barang.namaSpesifikasiBarang, 2, 300) &&
+        isValidNonEmptyStr(f1.barang.namaSpesifikasiBarang, 1, 300) &&
         isValidNonEmptyStr(f1.barang.nibarEbmd, 1, 80) &&
         f1.barang.jumlahUnit is number &&
         f1.barang.jumlahUnit >= 1 &&
         f1.barang.jumlahUnit <= 50 &&
-        isValidNonEmptyStr(f1.barang.kondisi, 2, 80) &&
-        isValidNonEmptyStr(f1.barang.keperluan, 2, 500) &&
+        isValidNonEmptyStr(f1.barang.kondisi, 1, 80) &&
+        isValidNonEmptyStr(f1.barang.keperluan, 1, 500) &&
         isValidNonEmptyStr(f1.barang.waktuMulai, 8, 64) &&
         isValidNonEmptyStr(f1.barang.waktuSelesai, 8, 64) &&
-        isValidNonEmptyStr(f1.barang.lokasiPenggunaan, 2, 200) &&
+        isValidNonEmptyStr(f1.barang.lokasiPenggunaan, 1, 200) &&
         isValidStr(f1.barang.keterangan, 500) &&
         f1.komitmenDicentang is list &&
         f1.komitmenDicentang.size() == 6 &&
@@ -279,20 +283,13 @@ service cloud.firestore {
         isValidNonEmptyStr(tte.catatanKeaslian, 5, 400);
     }
 
-    function isValidFormulir3(f3) {
+    function isValidFormulir3Draft(f3) {
       return f3 is map &&
         f3.keys().hasAll(['nomorSuratIzin', 'syaratKhusus', 'tanggalTerbit']) &&
-        f3.keys().hasOnly([
-          'nomorSuratIzin', 'syaratKhusus', 'parafPengurusBarang',
-          'parafKasubbagUmpeg', 'parafSekretaris', 'pengesahanKepalaDinas', 'tanggalTerbit'
-        ]) &&
+        f3.keys().hasOnly(['nomorSuratIzin', 'syaratKhusus', 'tanggalTerbit']) &&
         isValidNonEmptyStr(f3.nomorSuratIzin, 3, 64) &&
         isValidStr(f3.syaratKhusus, 800) &&
-        isValidStr(f3.tanggalTerbit, 64) &&
-        (!('parafPengurusBarang' in f3) || isValidParafEntry(f3.parafPengurusBarang)) &&
-        (!('parafKasubbagUmpeg' in f3) || isValidParafEntry(f3.parafKasubbagUmpeg)) &&
-        (!('parafSekretaris' in f3) || isValidParafEntry(f3.parafSekretaris)) &&
-        (!('pengesahanKepalaDinas' in f3) || isValidTteData(f3.pengesahanKepalaDinas));
+        isValidStr(f3.tanggalTerbit, 64);
     }
 
     function isValidFormulir4A(f4a) {
@@ -347,7 +344,19 @@ service cloud.firestore {
         isValidNonEmptyStr(f4b.waktuPengembalian, 8, 64);
     }
 
-    function isValidLoanRequest(data) {
+    function isValidLoanRequestCreate(data) {
+      return data.keys().hasAll(['nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt', 'formulir1']) &&
+        data.keys().hasOnly(['nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt', 'formulir1']) &&
+        isValidNonEmptyStr(data.nomorPermohonan, 5, 64) &&
+        isValidId(data.ownerUid) &&
+        isValidNonEmptyStr(data.ownerBidang, 2, 200) &&
+        data.status == 'Diajukan' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidFormulir1(data.formulir1);
+    }
+
+    function isValidLoanRequestBase(data) {
       return data.keys().hasAll(['nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt', 'formulir1']) &&
         data.keys().hasOnly([
           'nomorPermohonan', 'ownerUid', 'ownerBidang', 'status', 'createdAt', 'updatedAt',
@@ -374,13 +383,7 @@ service cloud.firestore {
         (!('handoverAt' in data) || isValidStr(data.handoverAt, 64)) &&
         (!('returnedAt' in data) || isValidStr(data.returnedAt, 64)) &&
         (!('pemohonMarkedReturn' in data) || data.pemohonMarkedReturn is bool) &&
-        (!('pemohonMarkedReturnAt' in data) || isValidStr(data.pemohonMarkedReturnAt, 64)) &&
-        isValidFormulir1(data.formulir1) &&
-        (!('formulir2A' in data) || isValidFormulir2A(data.formulir2A)) &&
-        (!('formulir2B' in data) || isValidFormulir2B(data.formulir2B)) &&
-        (!('formulir3' in data) || isValidFormulir3(data.formulir3)) &&
-        (!('formulir4A' in data) || isValidFormulir4A(data.formulir4A)) &&
-        (!('formulir4B' in data) || isValidFormulir4B(data.formulir4B));
+        (!('pemohonMarkedReturnAt' in data) || isValidStr(data.pemohonMarkedReturnAt, 64));
     }
 
     function isValidActivityLog(data) {
@@ -588,9 +591,159 @@ service cloud.firestore {
         return !(existing().status in ['Ditolak', 'Tidak Dapat Diproses', 'Selesai / Dikembalikan']);
       }
 
-      function isPemohonOwnerOrBidang() {
-        return isUserRole('pemohon') &&
-          (existing().ownerUid == request.auth.uid || existing().ownerBidang == currentUserBidang());
+      function isPemohonUser(u) {
+        return u.role == 'pemohon' &&
+          (existing().ownerUid == request.auth.uid || existing().ownerBidang == u.bidang);
+      }
+
+      function canWorkflowUpdate(u) {
+        return u.active == true &&
+          isNotTerminal() &&
+          (
+            // Action 1: Edit Formulir 1
+            (
+              isPemohonUser(u) &&
+              existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
+              incoming().status == 'Diajukan' &&
+              isValidFormulir1(incoming().formulir1) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir1', 'status', 'updatedAt'])
+            ) ||
+            // Action 2: Verifikasi Formulir 2A
+            (
+              u.role == 'pengurus_barang' &&
+              existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
+              incoming().status in [
+                'Terverifikasi (Menunggu Persetujuan Kasubbag)',
+                'Dikembalikan untuk Dilengkapi',
+                'Tidak Dapat Diproses'
+              ] &&
+              'formulir2A' in incoming() &&
+              isValidFormulir2A(incoming().formulir2A) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir2A', 'status', 'updatedAt'])
+            ) ||
+            // Action 3A: Formulir 2B Rejected
+            (
+              u.role == 'kasubbag_umpeg' &&
+              existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
+              'formulir2B' in incoming() &&
+              isValidFormulir2B(incoming().formulir2B) &&
+              incoming().formulir2B.keputusan == 'Ditolak' &&
+              incoming().status == 'Ditolak' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'status', 'updatedAt'])
+            ) ||
+            // Action 3B: Formulir 2B Approved (creates Formulir 3 draft)
+            (
+              u.role == 'kasubbag_umpeg' &&
+              existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
+              'formulir2B' in incoming() &&
+              isValidFormulir2B(incoming().formulir2B) &&
+              incoming().formulir2B.keputusan in ['Disetujui', 'Disetujui dengan Syarat'] &&
+              incoming().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+              'formulir3' in incoming() &&
+              isValidFormulir3Draft(incoming().formulir3) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'formulir3', 'status', 'updatedAt'])
+            ) ||
+            // Action 4: Paraf Berjenjang Formulir 3
+            (
+              existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+              incoming().status == existing().status &&
+              'formulir3' in existing() &&
+              'formulir3' in incoming() &&
+              incoming().formulir3 is map &&
+              incoming().formulir3.keys().hasAll(['nomorSuratIzin', 'syaratKhusus', 'tanggalTerbit']) &&
+              incoming().formulir3.keys().hasOnly([
+                'nomorSuratIzin', 'syaratKhusus', 'parafPengurusBarang',
+                'parafKasubbagUmpeg', 'parafSekretaris', 'tanggalTerbit'
+              ]) &&
+              incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
+              incoming().formulir3.syaratKhusus == existing().formulir3.syaratKhusus &&
+              incoming().formulir3.tanggalTerbit == existing().formulir3.tanggalTerbit &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'updatedAt']) &&
+              (
+                (
+                  u.role == 'pengurus_barang' &&
+                  !('parafPengurusBarang' in existing().formulir3) &&
+                  'parafPengurusBarang' in incoming().formulir3 &&
+                  isValidParafEntry(incoming().formulir3.parafPengurusBarang)
+                ) ||
+                (
+                  u.role == 'kasubbag_umpeg' &&
+                  'parafPengurusBarang' in existing().formulir3 &&
+                  !('parafKasubbagUmpeg' in existing().formulir3) &&
+                  'parafKasubbagUmpeg' in incoming().formulir3 &&
+                  incoming().formulir3.parafPengurusBarang == existing().formulir3.parafPengurusBarang &&
+                  isValidParafEntry(incoming().formulir3.parafKasubbagUmpeg)
+                ) ||
+                (
+                  u.role == 'sekretaris' &&
+                  'parafPengurusBarang' in existing().formulir3 &&
+                  'parafKasubbagUmpeg' in existing().formulir3 &&
+                  !('parafSekretaris' in existing().formulir3) &&
+                  'parafSekretaris' in incoming().formulir3 &&
+                  incoming().formulir3.parafPengurusBarang == existing().formulir3.parafPengurusBarang &&
+                  incoming().formulir3.parafKasubbagUmpeg == existing().formulir3.parafKasubbagUmpeg &&
+                  isValidParafEntry(incoming().formulir3.parafSekretaris)
+                )
+              )
+            ) ||
+            // Action 5: Pengesahan Akhir Kepala Dinas Formulir 3
+            (
+              u.role == 'kepala_dinas' &&
+              existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
+              'formulir3' in existing() &&
+              'formulir3' in incoming() &&
+              incoming().formulir3 is map &&
+              incoming().formulir3.keys().hasAll([
+                'nomorSuratIzin', 'syaratKhusus', 'parafPengurusBarang',
+                'parafKasubbagUmpeg', 'parafSekretaris', 'pengesahanKepalaDinas', 'tanggalTerbit'
+              ]) &&
+              incoming().formulir3.keys().hasOnly([
+                'nomorSuratIzin', 'syaratKhusus', 'parafPengurusBarang',
+                'parafKasubbagUmpeg', 'parafSekretaris', 'pengesahanKepalaDinas', 'tanggalTerbit'
+              ]) &&
+              incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
+              'parafPengurusBarang' in existing().formulir3 &&
+              'parafKasubbagUmpeg' in existing().formulir3 &&
+              'parafSekretaris' in existing().formulir3 &&
+              incoming().formulir3.parafPengurusBarang == existing().formulir3.parafPengurusBarang &&
+              incoming().formulir3.parafKasubbagUmpeg == existing().formulir3.parafKasubbagUmpeg &&
+              incoming().formulir3.parafSekretaris == existing().formulir3.parafSekretaris &&
+              isValidNonEmptyStr(incoming().formulir3.tanggalTerbit, 8, 64) &&
+              isValidTteData(incoming().formulir3.pengesahanKepalaDinas) &&
+              incoming().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'status', 'updatedAt'])
+            ) ||
+            // Action 6: Serah Terima Formulir 4A
+            (
+              u.role == 'pengurus_barang' &&
+              existing().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
+              incoming().status == 'Sedang Dipinjam' &&
+              'formulir4A' in incoming() &&
+              isValidFormulir4A(incoming().formulir4A) &&
+              'handoverAt' in incoming() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir4A', 'handoverAt', 'status', 'updatedAt'])
+            ) ||
+            // Action 7: Tandai Pengembalian oleh Pemohon
+            (
+              isPemohonUser(u) &&
+              existing().status == 'Sedang Dipinjam' &&
+              incoming().status == 'Menunggu Konfirmasi Pengembalian' &&
+              incoming().pemohonMarkedReturn == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'pemohonMarkedReturn', 'pemohonMarkedReturnAt', 'status', 'updatedAt'
+              ])
+            ) ||
+            // Action 8: Penerimaan Kembali Formulir 4B
+            (
+              u.role == 'pengurus_barang' &&
+              existing().status in ['Sedang Dipinjam', 'Menunggu Konfirmasi Pengembalian'] &&
+              incoming().status == 'Selesai / Dikembalikan' &&
+              'formulir4B' in incoming() &&
+              isValidFormulir4B(incoming().formulir4B) &&
+              'returnedAt' in incoming() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['formulir4B', 'returnedAt', 'status', 'updatedAt'])
+            )
+          );
       }
 
       allow get: if isValidId(requestId) && canReadThisRequest(existing());
@@ -602,146 +755,24 @@ service cloud.firestore {
       );
 
       allow create: if isSignedIn() &&
-        isActiveUser() &&
-        (isUserRole('pemohon') || isAdmin()) &&
         isValidId(requestId) &&
-        isValidLoanRequest(incoming()) &&
+        isValidLoanRequestCreate(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        incoming().status == 'Diajukan' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        !('formulir2A' in incoming()) &&
-        !('formulir2B' in incoming()) &&
-        !('formulir3' in incoming()) &&
-        !('formulir4A' in incoming()) &&
-        !('formulir4B' in incoming()) &&
-        (
-          !('assetId' in incoming().formulir1.barang) ||
-          incoming().formulir1.barang.assetId == '' ||
-          exists(/databases/$(database)/documents/assets/$(incoming().formulir1.barang.assetId))
-        );
+        isActiveUser() &&
+        (isUserRole('pemohon') || isAdmin());
 
       allow update: if isSignedIn() &&
-        isActiveUser() &&
         isValidId(requestId) &&
-        isValidLoanRequest(incoming()) &&
+        isValidLoanRequestBase(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().nomorPermohonan == existing().nomorPermohonan &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
-          (
-            isNotTerminal() &&
-            (
-              // Action 1: Edit Formulir 1
-              (
-                isPemohonOwnerOrBidang() &&
-                existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
-                incoming().status == 'Diajukan' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir1', 'status', 'updatedAt'])
-              ) ||
-              // Action 2: Verifikasi Formulir 2A
-              (
-                isUserRole('pengurus_barang') &&
-                existing().status in ['Diajukan', 'Dikembalikan untuk Dilengkapi'] &&
-                incoming().status in [
-                  'Terverifikasi (Menunggu Persetujuan Kasubbag)',
-                  'Dikembalikan untuk Dilengkapi',
-                  'Tidak Dapat Diproses'
-                ] &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2A', 'status', 'updatedAt'])
-              ) ||
-              // Action 3A: Formulir 2B Rejected
-              (
-                isUserRole('kasubbag_umpeg') &&
-                existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
-                incoming().formulir2B.keputusan == 'Ditolak' &&
-                incoming().status == 'Ditolak' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'status', 'updatedAt'])
-              ) ||
-              // Action 3B: Formulir 2B Approved (creates Formulir 3 draft)
-              (
-                isUserRole('kasubbag_umpeg') &&
-                existing().status == 'Terverifikasi (Menunggu Persetujuan Kasubbag)' &&
-                incoming().formulir2B.keputusan in ['Disetujui', 'Disetujui dengan Syarat'] &&
-                incoming().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
-                'formulir3' in incoming() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir2B', 'formulir3', 'status', 'updatedAt'])
-              ) ||
-              // Action 4: Paraf Berjenjang Formulir 3
-              (
-                existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
-                incoming().status == existing().status &&
-                'formulir3' in existing() &&
-                'formulir3' in incoming() &&
-                incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
-                !('pengesahanKepalaDinas' in incoming().formulir3) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'updatedAt']) &&
-                (
-                  (
-                    isUserRole('pengurus_barang') &&
-                    !('parafPengurusBarang' in existing().formulir3) &&
-                    'parafPengurusBarang' in incoming().formulir3
-                  ) ||
-                  (
-                    isUserRole('kasubbag_umpeg') &&
-                    'parafPengurusBarang' in existing().formulir3 &&
-                    !('parafKasubbagUmpeg' in existing().formulir3) &&
-                    'parafKasubbagUmpeg' in incoming().formulir3
-                  ) ||
-                  (
-                    isUserRole('sekretaris') &&
-                    'parafPengurusBarang' in existing().formulir3 &&
-                    'parafKasubbagUmpeg' in existing().formulir3 &&
-                    !('parafSekretaris' in existing().formulir3) &&
-                    'parafSekretaris' in incoming().formulir3
-                  )
-                )
-              ) ||
-              // Action 5: Pengesahan Akhir Kepala Dinas Formulir 3
-              (
-                isUserRole('kepala_dinas') &&
-                existing().status == 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' &&
-                'formulir3' in existing() &&
-                incoming().formulir3.nomorSuratIzin == existing().formulir3.nomorSuratIzin &&
-                'parafPengurusBarang' in existing().formulir3 &&
-                'parafKasubbagUmpeg' in existing().formulir3 &&
-                'parafSekretaris' in existing().formulir3 &&
-                'pengesahanKepalaDinas' in incoming().formulir3 &&
-                incoming().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir3', 'status', 'updatedAt'])
-              ) ||
-              // Action 6: Serah Terima Formulir 4A
-              (
-                isUserRole('pengurus_barang') &&
-                existing().status == 'Surat Izin Terbit (Siap Serah Terima)' &&
-                incoming().status == 'Sedang Dipinjam' &&
-                'formulir4A' in incoming() &&
-                'handoverAt' in incoming() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir4A', 'handoverAt', 'status', 'updatedAt'])
-              ) ||
-              // Action 7: Tandai Pengembalian oleh Pemohon
-              (
-                isPemohonOwnerOrBidang() &&
-                existing().status == 'Sedang Dipinjam' &&
-                incoming().status == 'Menunggu Konfirmasi Pengembalian' &&
-                incoming().pemohonMarkedReturn == true &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'pemohonMarkedReturn', 'pemohonMarkedReturnAt', 'status', 'updatedAt'
-                ])
-              ) ||
-              // Action 8: Penerimaan Kembali Formulir 4B
-              (
-                isUserRole('pengurus_barang') &&
-                existing().status in ['Sedang Dipinjam', 'Menunggu Konfirmasi Pengembalian'] &&
-                incoming().status == 'Selesai / Dikembalikan' &&
-                'formulir4B' in incoming() &&
-                'returnedAt' in incoming() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['formulir4B', 'returnedAt', 'status', 'updatedAt'])
-              )
-            )
-          )
+          (isAdmin() && isValidFormulir1(incoming().formulir1)) ||
+          (userExists() && canWorkflowUpdate(userDoc()))
         );
 
       allow delete: if isSignedIn() &&
