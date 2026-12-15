@@ -324,6 +324,10 @@
         "pengingatAktif": {
           "type": "array"
         },
+        "akunPublik": {
+          "type": "array",
+          "description": "Daftar tampilan nama dan identitas login publik tanpa email pribadi."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"

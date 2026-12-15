@@ -260,7 +260,7 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
     id: 'req_001',
     nomorPermohonan: '001/PINJAM/XII/2026',
     ownerUserId: adminUser.id,
-    ownerBidang: 'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca',
+    ownerBidang: 'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
     status: 'Surat Izin Terbit (Siap Serah Terima)',
     createdAt: req1Created,
     updatedAt: getWorkingTimeOffsetIso(1),
@@ -269,9 +269,9 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
         nama: 'Rahmadani, S.Sos',
         nip: '198611082011012009',
         jabatan: 'Pustakawan Ahli Muda',
-        unitKerja: 'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca',
+        unitKerja: 'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
         nomorWa: '081251009988',
-        namaAtasanLangsung: 'Kepala Bidang Pengembangan Perpustakaan',
+        namaAtasanLangsung: 'Kepala Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
       },
       barang: {
         assetId: 'ast_05',
@@ -356,7 +356,7 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
     id: 'req_002',
     nomorPermohonan: '002/PINJAM/XII/2026',
     ownerUserId: adminUser.id,
-    ownerBidang: 'Bidang Layanan & Pelestarian Bahan Pustaka',
+    ownerBidang: 'Bidang Pengelolaan Arsip',
     status: 'Sedang Dipinjam',
     createdAt: req2Created,
     updatedAt: req2Handover,
@@ -366,9 +366,9 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
         nama: 'Muhammad Rizky, A.Md',
         nip: '198904122015031002',
         jabatan: 'Pengelola Bahan Pustaka',
-        unitKerja: 'Bidang Layanan & Pelestarian Bahan Pustaka',
+        unitKerja: 'Bidang Pengelolaan Arsip',
         nomorWa: '081348001122',
-        namaAtasanLangsung: 'Kepala Bidang Layanan & Pelestarian Bahan Pustaka',
+        namaAtasanLangsung: 'Kepala Bidang Pengelolaan Arsip',
       },
       barang: {
         assetId: 'ast_08',
@@ -437,7 +437,7 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
     id: 'req_003',
     nomorPermohonan: '003/PINJAM/XII/2026',
     ownerUserId: adminUser.id,
-    ownerBidang: 'Bidang Pengelolaan & Pelestarian Arsip',
+    ownerBidang: 'Bidang Pembinaan dan Pengawasan Kearsipan',
     status: 'Diajukan',
     createdAt: req3Created,
     updatedAt: req3Created,
@@ -446,9 +446,9 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
         nama: 'Siti Fatimah, S.AP',
         nip: '198307222009031004',
         jabatan: 'Arsiparis Ahli Pertama',
-        unitKerja: 'Bidang Pengelolaan & Pelestarian Arsip',
+        unitKerja: 'Bidang Pembinaan dan Pengawasan Kearsipan',
         nomorWa: '085249003344',
-        namaAtasanLangsung: 'Kepala Bidang Pengelolaan & Pelestarian Arsip',
+        namaAtasanLangsung: 'Kepala Bidang Pembinaan dan Pengawasan Kearsipan',
       },
       barang: {
         assetId: 'ast_03',
@@ -573,41 +573,52 @@ export async function seedInitialSipasData(adminUser: AuthUser): Promise<void> {
 
       batch.set(doc(db, 'requests', r.id), reqPayload);
 
-      batch.set(doc(collection(db, 'requests', r.id, 'activityLogs'), `log_${r.id}_01`), {
-        actorUid: adminUser.id,
-        actorName: r.formulir1.identitas.nama,
-        actorRoleLabel: 'Pemohon Bidang',
-        action: 'Pengajuan Formulir 1',
-        detail: `Permohonan ${r.nomorPermohonan} (${r.formulir1.barang.namaSpesifikasiBarang}) dicatat pada sistem.`,
-        immutable: true,
-        timestamp: serverTimestamp(),
-      });
+      const logRef = doc(collection(db, 'requests', r.id, 'activityLogs'), `log_${r.id}_01`);
+      const existingLog = await getDoc(logRef);
+      if (!existingLog.exists()) {
+        batch.set(logRef, {
+          actorUid: adminUser.id,
+          actorName: r.formulir1.identitas.nama,
+          actorRoleLabel: 'Pemohon Bidang',
+          action: 'Pengajuan Formulir 1',
+          detail: `Permohonan ${r.nomorPermohonan} (${r.formulir1.barang.namaSpesifikasiBarang}) dicatat pada sistem.`,
+          immutable: true,
+          timestamp: serverTimestamp(),
+        });
+      }
 
       const tte = r.formulir3?.pengesahanKepalaDinas;
       if (tte) {
-        batch.set(doc(db, 'tte_registry', tte.kodeVerifikasi), {
-          nomorPermohonan: r.nomorPermohonan,
-          nomorSuratIzin: r.formulir3!.nomorSuratIzin,
-          kodeVerifikasi: tte.kodeVerifikasi,
-          hashSha256: tte.hashSha256,
-          metode: tte.metode || 'TTE',
-          namaKepalaDinas: tte.namaKepalaDinas,
-          nipKepalaDinas: tte.nipKepalaDinas,
-          waktuPengesahan: tte.waktuPengesahan,
-          unitPemohon: r.formulir1.identitas.unitKerja,
-          namaBarang: r.formulir1.barang.namaSpesifikasiBarang,
-          nibarEbmd: r.formulir1.barang.nibarEbmd,
-          jumlahUnit: r.formulir1.barang.jumlahUnit,
-          waktuMulai: r.formulir1.barang.waktuMulai,
-          waktuSelesai: r.formulir1.barang.waktuSelesai,
-          lokasiPenggunaan: r.formulir1.barang.lokasiPenggunaan,
-          catatanKeaslian: tte.catatanKeaslian,
-          createdAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'tte_hashes', tte.hashSha256), {
-          kodeVerifikasi: tte.kodeVerifikasi,
-          createdAt: serverTimestamp(),
-        });
+        const tteRegRef = doc(db, 'tte_registry', tte.kodeVerifikasi);
+        const tteHashRef = doc(db, 'tte_hashes', tte.hashSha256);
+        const [existingReg, existingHash] = await Promise.all([getDoc(tteRegRef), getDoc(tteHashRef)]);
+        if (!existingReg.exists()) {
+          batch.set(tteRegRef, {
+            nomorPermohonan: r.nomorPermohonan,
+            nomorSuratIzin: r.formulir3!.nomorSuratIzin,
+            kodeVerifikasi: tte.kodeVerifikasi,
+            hashSha256: tte.hashSha256,
+            metode: tte.metode || 'TTE',
+            namaKepalaDinas: tte.namaKepalaDinas,
+            nipKepalaDinas: tte.nipKepalaDinas,
+            waktuPengesahan: tte.waktuPengesahan,
+            unitPemohon: r.formulir1.identitas.unitKerja,
+            namaBarang: r.formulir1.barang.namaSpesifikasiBarang,
+            nibarEbmd: r.formulir1.barang.nibarEbmd,
+            jumlahUnit: r.formulir1.barang.jumlahUnit,
+            waktuMulai: r.formulir1.barang.waktuMulai,
+            waktuSelesai: r.formulir1.barang.waktuSelesai,
+            lokasiPenggunaan: r.formulir1.barang.lokasiPenggunaan,
+            catatanKeaslian: tte.catatanKeaslian,
+            createdAt: serverTimestamp(),
+          });
+        }
+        if (!existingHash.exists()) {
+          batch.set(tteHashRef, {
+            kodeVerifikasi: tte.kodeVerifikasi,
+            createdAt: serverTimestamp(),
+          });
+        }
       }
     }
 

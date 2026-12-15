@@ -13,15 +13,19 @@ import {
   signInWithOperationalPassword,
   signOutFirebase,
 } from './services/firestoreService';
-import type { AuthUser, PublicPortalSummary, UserRole } from './types';
+import type { AuthUser, PublicPortalSummary, PublicUserOption, UserRole } from './types';
 
-function resolvePresetUser(role: UserRole, bidang?: string) {
+function resolvePresetUser(
+  role: UserRole,
+  bidang?: string,
+  directory: readonly PublicUserOption[] = OFFICIAL_ROLE_DIRECTORY
+) {
   if (role === 'pemohon') {
-    const byBidang = OFFICIAL_ROLE_DIRECTORY.find((u) => u.role === 'pemohon' && u.bidang === bidang);
+    const byBidang = directory.find((u) => u.role === 'pemohon' && u.bidang === bidang);
     if (byBidang) return byBidang;
-    return OFFICIAL_ROLE_DIRECTORY.find((u) => u.role === 'pemohon') || null;
+    return directory.find((u) => u.role === 'pemohon') || null;
   }
-  return OFFICIAL_ROLE_DIRECTORY.find((u) => u.role === role) || null;
+  return directory.find((u) => u.role === role) || null;
 }
 
 export default function App() {
@@ -113,14 +117,15 @@ export default function App() {
   const effectiveUser = useMemo<AuthUser | null>(() => {
     if (!baseUser) return null;
     if (baseUser.trueRole === 'admin' && simulatedView) {
-      const preset = resolvePresetUser(simulatedView.role, simulatedView.bidang);
+      const directory = summary?.akunUjiCoba?.length ? summary.akunUjiCoba : OFFICIAL_ROLE_DIRECTORY;
+      const preset = resolvePresetUser(simulatedView.role, simulatedView.bidang, directory);
       return {
         ...baseUser,
         role: simulatedView.role,
         roleLabel: ROLE_LABELS[simulatedView.role] || preset?.roleLabel || baseUser.roleLabel,
         bidang:
           simulatedView.role === 'pemohon'
-            ? simulatedView.bidang || preset?.bidang || 'Bidang Layanan & Pelestarian Bahan Pustaka'
+            ? simulatedView.bidang || preset?.bidang || 'Bidang Pengelolaan Arsip'
             : preset?.bidang || baseUser.bidang,
         nama: simulatedView.role === 'admin' ? baseUser.nama : preset?.nama || baseUser.nama,
         nip: simulatedView.role === 'admin' ? baseUser.nip : preset?.nip || baseUser.nip,
@@ -128,12 +133,25 @@ export default function App() {
       };
     }
     return baseUser;
-  }, [baseUser, simulatedView]);
+  }, [baseUser, simulatedView, summary?.akunUjiCoba]);
 
   const handlePasswordSignIn = async (selectedAccountId: string, password: string) => {
     setAuthError('');
-    await signInWithOperationalPassword(selectedAccountId, password);
+    await signInWithOperationalPassword(selectedAccountId, password, summary?.akunUjiCoba);
   };
+
+  const refreshCurrentUserProfile = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const res = await ensureUserProfile(auth.currentUser);
+      if (res.user) {
+        setBaseUser(res.user);
+      }
+      await loadSummary();
+    } catch {
+      // ignore non-fatal profile refresh error
+    }
+  }, [loadSummary]);
 
   const handleGoogleAdminSignIn = async () => {
     setAuthError('');
@@ -186,6 +204,7 @@ export default function App() {
             onOpenVerifyTte={handleOpenVerifyTte}
             onOpenBlankForms={handleOpenBlankForms}
             onSwitchSimulatedRole={baseUser?.trueRole === 'admin' ? handleSwitchSimulatedRole : undefined}
+            onCurrentUserUpdated={refreshCurrentUserProfile}
           />
         ) : (
           <LandingPortal

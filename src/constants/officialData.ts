@@ -83,11 +83,40 @@ export const ROLE_LABELS: Record<string, string> = {
 };
 
 export const BIDANG_OPTIONS: string[] = [
-  'Bidang Layanan & Pelestarian Bahan Pustaka',
-  'Bidang Pengelolaan & Pelestarian Arsip',
-  'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca',
+  'Bidang Pengelolaan Arsip',
+  'Bidang Pembinaan dan Pengawasan Kearsipan',
+  'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
   'Sekretariat',
 ];
+
+export const LEGACY_BIDANG_MAP: Record<string, string> = {
+  'Bidang Layanan & Pelestarian Bahan Pustaka': 'Bidang Pengelolaan Arsip',
+  'Bidang Layanan dan Pelestarian Bahan Pustaka': 'Bidang Pengelolaan Arsip',
+  'Bidang Pengelolaan & Pelestarian Arsip': 'Bidang Pembinaan dan Pengawasan Kearsipan',
+  'Bidang Pengelolaan dan Pelestarian Arsip': 'Bidang Pembinaan dan Pengawasan Kearsipan',
+  'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca':
+    'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
+  'Bidang Pengembangan Perpustakaan dan Pembudayaan Kegemaran Membaca':
+    'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
+  'Bidang Pengembangan Perpustakaan dan Pembudayan Kegemaran Membaca':
+    'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
+};
+
+export const LEGACY_JABATAN_MAP: Record<string, string> = {
+  'Admin Bidang Layanan & Pelestarian Bahan Pustaka': 'Admin Bidang Pengelolaan Arsip',
+  'Admin Bidang Pengelolaan & Pelestarian Arsip': 'Admin Bidang Pembinaan dan Pengawasan Kearsipan',
+  'Admin Bidang Pengembangan Perpustakaan & PKM': 'Admin Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
+};
+
+export function normalizeLegacyBidang(value: string): string {
+  const trimmed = value.trim();
+  return LEGACY_BIDANG_MAP[trimmed] || trimmed;
+}
+
+export function normalizeLegacyJabatan(value: string): string {
+  const trimmed = value.trim();
+  return LEGACY_JABATAN_MAP[trimmed] || trimmed;
+}
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'haikalgoodiebag@gmail.com';
 export const INSTITUTIONAL_EMAIL_DOMAIN = 'sipas.dispersip.id';
@@ -170,10 +199,10 @@ export const OFFICIAL_ROLE_DIRECTORY = [
     id: 'u_bidang_layanan',
     username: 'bidang.layanan',
     email: buildInstitutionalEmail('bidang.layanan'),
-    nama: 'Bidang Layanan & Pelestarian Bahan Pustaka',
+    nama: 'Bidang Pengelolaan Arsip',
     nip: '198103152008012011',
-    jabatan: 'Admin Bidang Layanan & Pelestarian Bahan Pustaka',
-    bidang: 'Bidang Layanan & Pelestarian Bahan Pustaka',
+    jabatan: 'Admin Bidang Pengelolaan Arsip',
+    bidang: 'Bidang Pengelolaan Arsip',
     role: 'pemohon' as const,
     roleLabel: 'Pemohon Bidang',
     active: true,
@@ -184,10 +213,10 @@ export const OFFICIAL_ROLE_DIRECTORY = [
     id: 'u_bidang_arsip',
     username: 'bidang.arsip',
     email: buildInstitutionalEmail('bidang.arsip'),
-    nama: 'Bidang Pengelolaan & Pelestarian Arsip',
+    nama: 'Bidang Pembinaan dan Pengawasan Kearsipan',
     nip: '198307222009031004',
-    jabatan: 'Admin Bidang Pengelolaan & Pelestarian Arsip',
-    bidang: 'Bidang Pengelolaan & Pelestarian Arsip',
+    jabatan: 'Admin Bidang Pembinaan dan Pengawasan Kearsipan',
+    bidang: 'Bidang Pembinaan dan Pengawasan Kearsipan',
     role: 'pemohon' as const,
     roleLabel: 'Pemohon Bidang',
     active: true,
@@ -198,10 +227,10 @@ export const OFFICIAL_ROLE_DIRECTORY = [
     id: 'u_bidang_pengembangan',
     username: 'bidang.pengembangan',
     email: buildInstitutionalEmail('bidang.pengembangan'),
-    nama: 'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca',
+    nama: 'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
     nip: '198611082011012009',
-    jabatan: 'Admin Bidang Pengembangan Perpustakaan & PKM',
-    bidang: 'Bidang Pengembangan Perpustakaan & Pembudayaan Kegemaran Membaca',
+    jabatan: 'Admin Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
+    bidang: 'Bidang Pengembangan dan Pembudayaan Kegemaran Membaca',
     role: 'pemohon' as const,
     roleLabel: 'Pemohon Bidang',
     active: true,

@@ -42,6 +42,7 @@ interface WorkspaceDashboardProps {
   onOpenVerifyTte: (code?: string) => void;
   onOpenBlankForms: (formNum?: 1 | 2 | 3 | 4) => void;
   onSwitchSimulatedRole?: (role: UserRole, bidang?: string) => void;
+  onCurrentUserUpdated?: () => void | Promise<void>;
 }
 
 type MainSection = 'requests' | 'assets' | 'reports' | 'admin';
@@ -54,6 +55,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onOpenVerifyTte,
   onOpenBlankForms,
   onSwitchSimulatedRole,
+  onCurrentUserUpdated,
 }) => {
   const [section, setSection] = useState<MainSection>('requests');
   const [requests, setRequests] = useState<LoanRequest[]>([]);
@@ -640,6 +642,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               setSelectedRequestId(null);
               void fetchAllWorkspaceData();
             }}
+            onCurrentUserUpdated={onCurrentUserUpdated}
           />
         ) : creatingNew ? (
           <div className="space-y-4">

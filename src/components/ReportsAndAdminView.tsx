@@ -541,6 +541,7 @@ interface AdminPanelViewProps {
   assets: AssetItem[];
   onAssetsChanged: () => void;
   onDemoReset: () => void;
+  onCurrentUserUpdated?: () => void | Promise<void>;
 }
 
 const ALL_UNIT_OPTIONS = [
@@ -554,6 +555,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   assets,
   onAssetsChanged,
   onDemoReset,
+  onCurrentUserUpdated,
 }) => {
   const isTrueAdmin = (user.trueRole || user.role) === 'admin';
   const [adminUsers, setAdminUsers] = useState<PublicUserOption[]>([]);
@@ -563,7 +565,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [provisioningAccounts, setProvisioningAccounts] = useState(false);
+  const [savingUserId, setSavingUserId] = useState<string | null>(null);
 
+  const [namaDrafts, setNamaDrafts] = useState<Record<string, string>>({});
+  const [usernameDrafts, setUsernameDrafts] = useState<Record<string, string>>({});
+  const [jabatanDrafts, setJabatanDrafts] = useState<Record<string, string>>({});
   const [nipDrafts, setNipDrafts] = useState<Record<string, string>>({});
 
   const [newAsset, setNewAsset] = useState({
@@ -605,6 +611,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleUpdateUser = async (
     target: PublicUserOption,
     updates: Partial<{
+      username: string;
       nama: string;
       nip: string;
       jabatan: string;
@@ -615,12 +622,38 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   ) => {
     setErr('');
     setMsg('');
+    setSavingUserId(target.id);
     try {
       await updateUserAdmin(target, updates);
-      setMsg(`Pengaturan akun "${target.nama}" berhasil diperbarui di Firestore.`);
+      setNamaDrafts((prev) => {
+        const next = { ...prev };
+        if (updates.nama !== undefined) delete next[target.id];
+        return next;
+      });
+      setUsernameDrafts((prev) => {
+        const next = { ...prev };
+        if (updates.username !== undefined) delete next[target.id];
+        return next;
+      });
+      setJabatanDrafts((prev) => {
+        const next = { ...prev };
+        if (updates.jabatan !== undefined) delete next[target.id];
+        return next;
+      });
+      setNipDrafts((prev) => {
+        const next = { ...prev };
+        if (updates.nip !== undefined) delete next[target.id];
+        return next;
+      });
+      setMsg(`Pengaturan akun "${updates.nama ?? target.nama}" berhasil diperbarui di Firestore dan portal masuk.`);
       await loadUsers();
+      if (target.id === user.id && onCurrentUserUpdated) {
+        await onCurrentUserUpdated();
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal memperbarui akun.');
+    } finally {
+      setSavingUserId(null);
     }
   };
 
@@ -791,77 +824,149 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                adminUsers.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">{u.nama}</div>
-                      <div className="font-mono text-[11px] text-slate-500">
-                        {u.email || u.username}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <select
-                        value={u.bidang}
-                        onChange={(e) => void handleUpdateUser(u, { bidang: e.target.value })}
-                        className="px-2 py-1 border border-slate-300 rounded bg-white text-xs max-w-[230px]"
-                      >
-                        {!ALL_UNIT_OPTIONS.includes(u.bidang) && (
-                          <option value={u.bidang}>{u.bidang}</option>
-                        )}
-                        {ALL_UNIT_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <select
-                        value={u.role}
-                        onChange={(e) => void handleUpdateUser(u, { role: e.target.value as UserRole })}
-                        className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
-                      >
-                        <option value="pemohon">Pemohon Bidang</option>
-                        <option value="pengurus_barang">Pengurus Barang</option>
-                        <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian</option>
-                        <option value="sekretaris">Sekretaris Dinas</option>
-                        <option value="kepala_dinas">Kepala Dinas</option>
-                        <option value="admin">Administrator</option>
-                      </select>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          placeholder={u.nip || 'Masukkan NIP'}
-                          value={nipDrafts[u.id] ?? u.nip}
-                          onChange={(e) => setNipDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
-                          className="w-36 px-2 py-1 text-xs font-mono border border-slate-300 rounded"
-                        />
+                adminUsers.map((u) => {
+                  const namaVal = namaDrafts[u.id] ?? u.nama;
+                  const usernameVal = usernameDrafts[u.id] ?? u.username;
+                  const jabatanVal = jabatanDrafts[u.id] ?? u.jabatan;
+                  const identityDirty =
+                    namaVal.trim() !== u.nama ||
+                    usernameVal.trim() !== u.username ||
+                    jabatanVal.trim() !== u.jabatan;
+                  const isRowSaving = savingUserId === u.id;
+
+                  return (
+                    <tr key={u.id} className="align-top">
+                      <td className="py-2.5 px-3 min-w-[260px]">
+                        <div className="space-y-1.5">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              Nama Lengkap / Unit
+                            </label>
+                            <input
+                              type="text"
+                              value={namaVal}
+                              onChange={(e) => setNamaDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                              placeholder="Nama lengkap atau unit"
+                              className="w-full px-2 py-1 text-xs font-semibold text-slate-900 border border-slate-300 rounded bg-white focus:outline-none focus:border-[#0F294A]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              Identitas Login (Username)
+                            </label>
+                            <input
+                              type="text"
+                              value={usernameVal}
+                              onChange={(e) => setUsernameDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                              placeholder="Username login"
+                              className="w-full px-2 py-1 text-xs font-mono text-slate-800 border border-slate-300 rounded bg-white focus:outline-none focus:border-[#0F294A]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              Jabatan
+                            </label>
+                            <input
+                              type="text"
+                              value={jabatanVal}
+                              onChange={(e) => setJabatanDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                              placeholder="Jabatan"
+                              className="w-full px-2 py-1 text-xs text-slate-700 border border-slate-300 rounded bg-white focus:outline-none focus:border-[#0F294A]"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <span className="font-mono text-[10px] text-slate-400 truncate max-w-[175px]" title={u.email || u.username}>
+                              Auth: {u.email || u.username}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isRowSaving}
+                              onClick={() =>
+                                void handleUpdateUser(u, {
+                                  nama: namaVal.trim(),
+                                  username: usernameVal.trim(),
+                                  jabatan: jabatanVal.trim(),
+                                })
+                              }
+                              className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap ${
+                                identityDirty
+                                  ? 'bg-[#0F294A] text-white hover:bg-[#173a66]'
+                                  : 'bg-slate-100 text-[#0F294A] hover:bg-slate-200'
+                              }`}
+                            >
+                              {isRowSaving ? 'Menyimpan...' : 'Simpan'}
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={u.bidang}
+                          disabled={isRowSaving}
+                          onChange={(e) => void handleUpdateUser(u, { bidang: e.target.value })}
+                          className="px-2 py-1 border border-slate-300 rounded bg-white text-xs max-w-[230px]"
+                        >
+                          {!ALL_UNIT_OPTIONS.includes(u.bidang) && (
+                            <option value={u.bidang}>{u.bidang}</option>
+                          )}
+                          {ALL_UNIT_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={u.role}
+                          disabled={isRowSaving}
+                          onChange={(e) => void handleUpdateUser(u, { role: e.target.value as UserRole })}
+                          className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
+                        >
+                          <option value="pemohon">Pemohon Bidang</option>
+                          <option value="pengurus_barang">Pengurus Barang</option>
+                          <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian</option>
+                          <option value="sekretaris">Sekretaris Dinas</option>
+                          <option value="kepala_dinas">Kepala Dinas</option>
+                          <option value="admin">Administrator</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            placeholder={u.nip || 'Masukkan NIP'}
+                            value={nipDrafts[u.id] ?? u.nip}
+                            onChange={(e) => setNipDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                            className="w-36 px-2 py-1 text-xs font-mono border border-slate-300 rounded"
+                          />
+                          <button
+                            type="button"
+                            disabled={isRowSaving}
+                            onClick={() => void handleUpdateUser(u, { nip: (nipDrafts[u.id] ?? u.nip).trim() || '-' })}
+                            className="px-2.5 py-1 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-slate-200 rounded cursor-pointer disabled:opacity-60"
+                          >
+                            Simpan
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
                         <button
                           type="button"
-                          onClick={() => void handleUpdateUser(u, { nip: (nipDrafts[u.id] ?? u.nip).trim() || '-' })}
-                          className="px-2.5 py-1 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                          disabled={isRowSaving}
+                          onClick={() => void handleUpdateUser(u, { active: !u.active })}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer disabled:opacity-60 ${
+                            u.active
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
                         >
-                          Simpan
+                          {u.active ? 'Aktif' : 'Nonaktif'}
                         </button>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleUpdateUser(u, { active: !u.active })}
-                        className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
-                          u.active
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {u.active ? 'Aktif' : 'Nonaktif'}
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

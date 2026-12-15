@@ -47,6 +47,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   onOpenBlankForms,
 }) => {
   const [selectedUserId, setSelectedUserId] = useState<string>('');
+  const [loginIdentifier, setLoginIdentifier] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
@@ -65,14 +66,26 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   const bidangAccounts = accounts.filter((a) => a.role === 'pemohon');
   const adminAccounts = accounts.filter((a) => a.role === 'admin');
 
-  const selectedAccount = accounts.find((a) => a.id === selectedUserId) || null;
-  const isAdminSelected = selectedAccount?.role === 'admin';
+  const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
+  const matchedByIdentifier = normalizedIdentifier
+    ? accounts.find(
+        (a) =>
+          a.username.toLowerCase() === normalizedIdentifier ||
+          (a.email || '').toLowerCase() === normalizedIdentifier ||
+          a.id.toLowerCase() === normalizedIdentifier
+      ) || null
+    : null;
+
+  const selectedAccount = accounts.find((a) => a.id === selectedUserId) || matchedByIdentifier;
+  const isAdminSelected =
+    selectedAccount?.role === 'admin' || normalizedIdentifier === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
   const handlePrepareAccount = (accountId: string, label?: string, fallbackBidang?: string) => {
     const matched =
       accounts.find((a) => a.id === accountId) ||
       accounts.find((a) => a.bidang === label || a.bidang === fallbackBidang || a.roleLabel === label);
     setSelectedUserId(matched ? matched.id : '');
+    setLoginIdentifier(matched ? (matched.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : matched.username) : '');
     setPassword('');
     setLoginError('');
     if (matched?.role === 'admin') {
@@ -95,24 +108,25 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     e.preventDefault();
     setLoginError('');
 
-    if (!selectedAccount) {
-      setLoginError('Pilih akun pengguna atau unit bidang terlebih dahulu.');
+    const targetIdentifier = loginIdentifier.trim() || selectedAccount?.id || '';
+    if (!targetIdentifier && !isAdminSelected) {
+      setLoginError('Pilih akun pengguna atau ketik identitas login (username / email) terlebih dahulu.');
       accountSelectRef.current?.focus();
       return;
     }
 
     setLoginLoading(true);
     try {
-      if (selectedAccount.role === 'admin') {
+      if (isAdminSelected) {
         await onGoogleAdminSignIn();
       } else {
-        await onPasswordSignIn(selectedAccount.id, password);
+        await onPasswordSignIn(targetIdentifier, password);
       }
     } catch (err) {
       setLoginError(
         err instanceof Error
           ? err.message
-          : selectedAccount.role === 'admin'
+          : isAdminSelected
             ? 'Gagal masuk menggunakan Akun Google Administrator.'
             : 'Gagal masuk dengan kata sandi.'
       );
@@ -123,6 +137,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
 
   const selectAccountFromTable = (acc: PublicUserOption) => {
     setSelectedUserId(acc.id);
+    setLoginIdentifier(acc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : acc.username);
     setLoginError('');
     if (acc.role === 'admin') {
       setPassword('');
@@ -319,14 +334,19 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                           id="login-user-select"
                           value={selectedUserId}
                           onChange={(e) => {
-                            setSelectedUserId(e.target.value);
+                            const nextId = e.target.value;
+                            const nextAcc = accounts.find((a) => a.id === nextId);
+                            setSelectedUserId(nextId);
+                            setLoginIdentifier(
+                              nextAcc ? (nextAcc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : nextAcc.username) : ''
+                            );
                             setPassword('');
                             setLoginError('');
                             setPreparedNote('');
                           }}
                           className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
                         >
-                          <option value="">-- Pilih Akun Pengguna --</option>
+                          <option value="">-- Pilih Akun Pengguna atau Ketik Manual di Bawah --</option>
                           <optgroup label="Pejabat Struktural &amp; Pengelola">
                             {pejabatAccounts.map((u) => (
                               <option key={u.id} value={u.id}>
@@ -337,7 +357,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                           <optgroup label="Pemohon Per Bidang (4 Unit Kerja)">
                             {bidangAccounts.map((u) => (
                               <option key={u.id} value={u.id}>
-                                {u.bidang}
+                                {u.nama !== u.bidang ? `${u.bidang} — ${u.nama}` : u.bidang}
                               </option>
                             ))}
                           </optgroup>
@@ -349,6 +369,36 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                             ))}
                           </optgroup>
                         </select>
+                      </div>
+
+                      <div>
+                        <label htmlFor="login-identifier-input" className="block text-xs font-semibold text-slate-800 mb-1.5">
+                          Identitas Login (Username / Email)
+                        </label>
+                        <input
+                          id="login-identifier-input"
+                          type="text"
+                          value={loginIdentifier}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const norm = val.trim().toLowerCase();
+                            const found = norm
+                              ? accounts.find(
+                                  (a) =>
+                                    a.username.toLowerCase() === norm ||
+                                    (a.email || '').toLowerCase() === norm ||
+                                    a.id.toLowerCase() === norm
+                                )
+                              : undefined;
+                            setLoginIdentifier(val);
+                            setSelectedUserId(found ? found.id : '');
+                            setLoginError('');
+                            setPreparedNote('');
+                          }}
+                          placeholder="Ketik atau ubah username / email (mis. pengurus.barang)"
+                          autoComplete="username"
+                          className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+                        />
                       </div>
 
                       {selectedAccount && (
@@ -396,7 +446,9 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                               placeholder={
                                 selectedAccount
                                   ? `Masukkan kata sandi ${selectedAccount.username}`
-                                  : 'Pilih akun terlebih dahulu, lalu masukkan kata sandi'
+                                  : loginIdentifier.trim()
+                                    ? `Masukkan kata sandi untuk ${loginIdentifier.trim()}`
+                                    : 'Masukkan kata sandi akun operasional'
                               }
                               autoComplete="current-password"
                               className="w-full pl-9 pr-10 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"

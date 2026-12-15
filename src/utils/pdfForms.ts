@@ -6,6 +6,7 @@ import {
   PERNYATAAN_KOMITMEN_F1,
   UNSUR_PEMERIKSAAN_F2A,
 } from '../constants/officialData';
+import { PEMKOT_BANJARMASIN_LOGO } from '../components/OfficialCrest';
 import type { LoanRequest } from '../types';
 
 const DOTS = '..............................................................................';
@@ -52,20 +53,36 @@ async function normalizeImageToPngOrJpeg(
   });
 }
 
-async function renderCrestPng(): Promise<string | null> {
-  const svgMarkup = `
-  <svg viewBox="0 0 80 96" width="160" height="192" xmlns="http://www.w3.org/2000/svg">
-    <path d="M40 4L74 14V45C74 66 58.5 83.5 40 92C21.5 83.5 6 66 6 45V14L40 4Z" fill="#0F294A" stroke="#B45309" stroke-width="3"/>
-    <path d="M40 10L68 18.5V45C68 62.5 55 77.5 40 85C25 77.5 12 62.5 12 45V18.5L40 10Z" fill="#173A66" stroke="#F59E0B" stroke-width="1.2"/>
-    <polygon points="40,16 42.8,22.4 49.6,23 44.4,27.6 46,34.4 40,30.8 34,34.4 35.6,27.6 30.4,23 37.2,22.4" fill="#FBBF24"/>
-    <path d="M24 44C24 38 31 35 40 35C49 35 56 38 56 44V55H24V44Z" fill="#F8FAFC"/>
-    <rect x="28" y="42" width="24" height="10" rx="1" fill="#0F294A"/>
-    <path d="M18 62C25 58 33 65 40 62C47 59 55 66 62 62" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" fill="none"/>
-    <path d="M20 68C27 64 34 71 40 68C46 65 53 72 60 68" stroke="#FBBF24" stroke-width="1.8" stroke-linecap="round" fill="none"/>
-  </svg>`;
-  const encoded = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
-  const res = await normalizeImageToPngOrJpeg(encoded);
-  return res?.dataUrl || null;
+async function renderCrestPng(): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG'; width: number; height: number } | null> {
+  try {
+    const res = await fetch(PEMKOT_BANJARMASIN_LOGO);
+    if (res.ok) {
+      const blob = await res.blob();
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+      if (dataUrl) {
+        const dims = await new Promise<{ width: number; height: number }>((resolve) => {
+          const img = new Image();
+          img.onload = () =>
+            resolve({
+              width: img.naturalWidth || 364,
+              height: img.naturalHeight || 549,
+            });
+          img.onerror = () => resolve({ width: 364, height: 549 });
+          img.src = dataUrl;
+        });
+        return { dataUrl, format: 'PNG', width: dims.width, height: dims.height };
+      }
+    }
+  } catch {
+    // fallback to Image-based canvas normalization below
+  }
+  const fallback = await normalizeImageToPngOrJpeg(PEMKOT_BANJARMASIN_LOGO);
+  return fallback ? { ...fallback, width: 364, height: 549 } : null;
 }
 
 function drawCheckbox(doc: jsPDF, x: number, yTop: number, size: number, checked: boolean) {
@@ -436,9 +453,11 @@ async function generateFormulir3Pdf(doc: jsPDF, request?: LoanRequest | null, bl
 
   let y = 14;
   // Kop Surat
-  const crestPng = await renderCrestPng();
-  if (crestPng) {
-    doc.addImage(crestPng, 'PNG', MARGIN_X, y, 16, 19.2);
+  const crest = await renderCrestPng();
+  if (crest) {
+    const crestH = 20.5;
+    const crestW = crestH * (crest.width / Math.max(1, crest.height));
+    doc.addImage(crest.dataUrl, crest.format, MARGIN_X + 1.5, y + 0.5, crestW, crestH);
   }
   const kopCenterX = PAGE_W / 2 + 6;
   doc.setFont('times', 'bold');

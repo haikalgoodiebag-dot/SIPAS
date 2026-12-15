@@ -1,6 +1,6 @@
 import React from 'react';
 
-const PEMKOT_BANJARMASIN_LOGO = '/assets/aistudio/images_c5a0088f.png';
+export const PEMKOT_BANJARMASIN_LOGO = '/assets/aistudio/images_c5a0088f.png';
 
 export const BanjarmasinCrestSvg: React.FC<{ className?: string }> = ({ className = 'w-14 h-16' }) => (
   <img

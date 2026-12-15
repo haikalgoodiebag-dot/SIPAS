@@ -24,6 +24,9 @@ import {
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   buildInstitutionalEmail,
+  LEGACY_BIDANG_MAP,
+  normalizeLegacyBidang,
+  normalizeLegacyJabatan,
   OFFICIAL_ROLE_DIRECTORY,
   ROLE_LABELS,
 } from '../constants/officialData';
@@ -121,16 +124,62 @@ export async function signInWithGooglePopup(): Promise<FirebaseUser> {
   return cred.user;
 }
 
-export async function signInWithOperationalPassword(accountId: string, password: string): Promise<FirebaseUser> {
-  const preset = OFFICIAL_ROLE_DIRECTORY.find((a) => a.id === accountId && a.role !== 'admin');
-  if (!preset) {
-    throw new Error('Pilih akun unit bidang atau pejabat struktural terlebih dahulu.');
+function resolveAuthPreset(identifier: string, availableAccounts: PublicUserOption[] = []) {
+  const trimmed = identifier.trim();
+  const normalized = trimmed.toLowerCase();
+  if (!trimmed) return null;
+
+  const customMatch =
+    availableAccounts.find((a) => a.id === trimmed) ||
+    availableAccounts.find((a) => a.username.toLowerCase() === normalized) ||
+    availableAccounts.find((a) => (a.email || '').toLowerCase() === normalized);
+
+  const presetMatch =
+    (customMatch ? OFFICIAL_ROLE_DIRECTORY.find((p) => p.id === customMatch.id) : undefined) ||
+    OFFICIAL_ROLE_DIRECTORY.find((a) => a.id === trimmed) ||
+    OFFICIAL_ROLE_DIRECTORY.find((a) => a.username.toLowerCase() === normalized) ||
+    OFFICIAL_ROLE_DIRECTORY.find((a) => (a.email || buildInstitutionalEmail(a.username)).toLowerCase() === normalized);
+
+  if (customMatch && presetMatch) {
+    return {
+      ...presetMatch,
+      ...customMatch,
+      email: presetMatch.email || buildInstitutionalEmail(presetMatch.username),
+      demoPasswordHint: presetMatch.demoPasswordHint,
+    };
+  }
+  return presetMatch || customMatch || null;
+}
+
+export async function signInWithOperationalPassword(
+  accountIdentifier: string,
+  password: string,
+  availableAccounts: PublicUserOption[] = []
+): Promise<FirebaseUser> {
+  const trimmedId = accountIdentifier.trim();
+  if (!trimmedId) {
+    throw new Error('Pilih akun atau masukkan identitas login (username / email) terlebih dahulu.');
+  }
+
+  const preset = resolveAuthPreset(trimmedId, availableAccounts);
+  if (preset?.role === 'admin' || trimmedId.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('Akun Administrator masuk secara eksklusif menggunakan tombol Masuk dengan Akun Google.');
+  }
+
+  const isDirectEmail = trimmedId.includes('@');
+  if (!preset && !isDirectEmail) {
+    throw new Error(
+      `Identitas login "${trimmedId}" tidak ditemukan pada daftar akun operasional. Pilih dari daftar atau periksa kembali username Anda.`
+    );
   }
   if (!password) {
     throw new Error('Masukkan kata sandi terlebih dahulu.');
   }
 
-  const email = preset.email || buildInstitutionalEmail(preset.username);
+  const email = preset
+    ? preset.email || buildInstitutionalEmail(preset.username)
+    : trimmedId.toLowerCase();
+  const displayLabel = preset ? `${preset.roleLabel} (${preset.username})` : trimmedId;
 
   try {
     const cred = await signInWithEmailAndPassword(auth, email, password);
@@ -153,7 +202,7 @@ export async function signInWithOperationalPassword(accountId: string, password:
       throw new Error('Terlalu banyak percobaan masuk yang gagal. Silakan tunggu beberapa saat sebelum mencoba lagi.');
     }
     if (code === 'auth/invalid-credential' || code === 'auth/user-not-found' || code === 'auth/wrong-password') {
-      if (preset.demoPasswordHint && password === preset.demoPasswordHint) {
+      if (preset?.demoPasswordHint && password === preset.demoPasswordHint) {
         try {
           const created = await createUserWithEmailAndPassword(auth, email, password);
           return created.user;
@@ -171,12 +220,12 @@ export async function signInWithOperationalPassword(accountId: string, password:
             );
           }
           if (createCode === 'auth/email-already-in-use') {
-            throw new Error(`Kata sandi salah untuk akun ${preset.roleLabel} (${preset.username}).`);
+            throw new Error(`Kata sandi salah untuk akun ${displayLabel}.`);
           }
           throw createErr;
         }
       }
-      throw new Error(`Kata sandi salah untuk akun ${preset.roleLabel} (${preset.username}).`);
+      throw new Error(`Kata sandi salah untuk akun ${displayLabel}.`);
     }
     throw err;
   }
@@ -202,7 +251,36 @@ export async function ensureUserProfile(
   const isGoogleProvider = fbUser.providerData.some((p) => p.providerId === 'google.com');
 
   if (snap.exists()) {
-    const profile = mapUserDocToAuthUser(snap.id, snap.data() as Record<string, unknown>);
+    let profile = mapUserDocToAuthUser(snap.id, snap.data() as Record<string, unknown>);
+    const normalizedBidang = normalizeLegacyBidang(profile.bidang);
+    const normalizedNama = normalizeLegacyBidang(profile.nama);
+    const normalizedJabatan = normalizeLegacyJabatan(profile.jabatan);
+
+    if (
+      normalizedBidang !== profile.bidang ||
+      normalizedNama !== profile.nama ||
+      normalizedJabatan !== profile.jabatan
+    ) {
+      profile = {
+        ...profile,
+        bidang: normalizedBidang,
+        nama: normalizedNama,
+        jabatan: normalizedJabatan,
+      };
+      if (profile.active) {
+        try {
+          await updateDoc(doc(db, 'users', fbUser.uid), {
+            nama: normalizedNama,
+            jabatan: normalizedJabatan,
+            bidang: normalizedBidang,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          console.warn('Pembaruan nama bidang pada profil pengguna dilewati:', err);
+        }
+      }
+    }
+
     if (isGoogleProvider && profile.role !== 'admin' && !isBootstrapAdmin) {
       return {
         user: null,
@@ -338,6 +416,34 @@ export async function updateOwnBidang(uid: string, bidang: string): Promise<void
   }
 }
 
+function mergePublicAccountsDirectory(rawAkunPublik: unknown): PublicUserOption[] {
+  if (!Array.isArray(rawAkunPublik) || rawAkunPublik.length === 0) {
+    return OFFICIAL_ROLE_DIRECTORY;
+  }
+
+  const publicEntries = rawAkunPublik.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'));
+
+  return OFFICIAL_ROLE_DIRECTORY.map((preset) => {
+    const match = publicEntries.find((entry) => String(entry.id || '') === preset.id);
+    if (!match) return preset;
+    const role = (typeof match.role === 'string' && match.role in ROLE_LABELS ? match.role : preset.role) as UserRole;
+    const rawNama = cleanText(match.nama, 150);
+    const rawJabatan = typeof match.jabatan === 'string' ? cleanText(match.jabatan, 150) : '';
+    const rawBidang = cleanText(match.bidang, 200);
+    return {
+      ...preset,
+      username: cleanText(match.username, 80) || preset.username,
+      nama: rawNama ? normalizeLegacyBidang(rawNama) : preset.nama,
+      nip: typeof match.nip === 'string' ? cleanText(match.nip, 50) : preset.nip,
+      jabatan: rawJabatan ? normalizeLegacyJabatan(rawJabatan) : preset.jabatan,
+      bidang: rawBidang ? normalizeLegacyBidang(rawBidang) : preset.bidang,
+      role,
+      roleLabel: cleanText(match.roleLabel, 100) || ROLE_LABELS[role] || preset.roleLabel,
+      active: typeof match.active === 'boolean' ? match.active : preset.active,
+    };
+  });
+}
+
 export async function fetchPublicPortalSummary(): Promise<PublicPortalSummary> {
   const path = 'public_summary/portal';
   try {
@@ -359,6 +465,13 @@ export async function fetchPublicPortalSummary(): Promise<PublicPortalSummary> {
       };
     }
     const d = snap.data() as Record<string, unknown>;
+    const rawReminders = Array.isArray(d.pengingatAktif) ? (d.pengingatAktif as PublicServiceReminder[]) : [];
+    const normalizedReminders = rawReminders.map((item) => ({
+      ...item,
+      bidangPemohon: normalizeLegacyBidang(item.bidangPemohon || ''),
+      targetRoleLabel: normalizeLegacyBidang(item.targetRoleLabel || ''),
+    }));
+
     return {
       demoMode: false,
       databaseConnected: true,
@@ -370,8 +483,8 @@ export async function fetchPublicPortalSummary(): Promise<PublicPortalSummary> {
         totalPermohonanAktif: Number(d.totalPermohonanAktif || 0),
         suratIzinTerbit: Number(d.suratIzinTerbit || 0),
       },
-      pengingatAktif: Array.isArray(d.pengingatAktif) ? (d.pengingatAktif as PublicServiceReminder[]) : [],
-      akunUjiCoba: OFFICIAL_ROLE_DIRECTORY,
+      pengingatAktif: normalizedReminders,
+      akunUjiCoba: mergePublicAccountsDirectory(d.akunPublik),
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
@@ -519,10 +632,107 @@ export async function fetchActivityLogsForRequest(requestId: string): Promise<Ac
   }
 }
 
+let legacyBidangMigratedThisSession = false;
+
+async function migrateLegacyBidangInFirestoreIfNeeded(user: AuthUser): Promise<boolean> {
+  if (legacyBidangMigratedThisSession) return false;
+  if ((user.trueRole || user.role) !== 'admin') return false;
+  legacyBidangMigratedThisSession = true;
+
+  let changed = false;
+  try {
+    const [usersSnap, reqSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), limit(100))),
+      getDocs(query(collection(db, 'requests'), limit(100))),
+    ]);
+
+    const batch = writeBatch(db);
+    let batchCount = 0;
+
+    for (const d of usersSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const rawBidang = String(data.bidang || '');
+      const rawNama = String(data.nama || '');
+      const rawJabatan = String(data.jabatan || '');
+      const nextBidang = normalizeLegacyBidang(rawBidang);
+      const nextNama = normalizeLegacyBidang(rawNama);
+      const nextJabatan = normalizeLegacyJabatan(rawJabatan);
+      if (nextBidang !== rawBidang || nextNama !== rawNama || nextJabatan !== rawJabatan) {
+        batch.update(d.ref, {
+          bidang: nextBidang,
+          nama: nextNama,
+          jabatan: nextJabatan,
+          updatedAt: serverTimestamp(),
+        });
+        batchCount++;
+        changed = true;
+      }
+    }
+
+    for (const d of reqSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const rawOwnerBidang = String(data.ownerBidang || '');
+      const nextOwnerBidang = normalizeLegacyBidang(rawOwnerBidang);
+      const f1 = data.formulir1 as Formulir1Data | undefined;
+      const rawUnitKerja = f1?.identitas?.unitKerja || '';
+      const nextUnitKerja = normalizeLegacyBidang(rawUnitKerja);
+      const rawAtasan = f1?.identitas?.namaAtasanLangsung || '';
+      const nextAtasan = rawAtasan.startsWith('Kepala ')
+        ? `Kepala ${normalizeLegacyBidang(rawAtasan.slice(7))}`
+        : rawAtasan;
+
+      if (
+        nextOwnerBidang !== rawOwnerBidang ||
+        (f1 && (nextUnitKerja !== rawUnitKerja || nextAtasan !== rawAtasan))
+      ) {
+        batch.update(d.ref, {
+          ownerBidang: nextOwnerBidang,
+          ...(f1
+            ? {
+                formulir1: {
+                  ...f1,
+                  identitas: {
+                    ...f1.identitas,
+                    unitKerja: nextUnitKerja,
+                    namaAtasanLangsung: nextAtasan,
+                  },
+                },
+              }
+            : {}),
+          updatedAt: serverTimestamp(),
+        });
+        batchCount++;
+        changed = true;
+      }
+    }
+
+    if (batchCount > 0) {
+      await batch.commit();
+    }
+
+    const portalSnap = await getDoc(doc(db, 'public_summary', 'portal'));
+    const portalRaw = portalSnap.exists() ? JSON.stringify(portalSnap.data()) : '';
+    const hasLegacyInPortal = Object.keys(LEGACY_BIDANG_MAP).some((oldKey) => portalRaw.includes(oldKey));
+    if (changed || hasLegacyInPortal) {
+      const freshUsers = await fetchAllUsersAdmin();
+      await syncPublicAccountDirectory(freshUsers);
+      await syncPublicSummaryAfterChange(user);
+    }
+  } catch (err) {
+    legacyBidangMigratedThisSession = false;
+    console.warn('Migrasi otomatis nama bidang lama dilewati:', err);
+  }
+  return changed;
+}
+
 export async function fetchRequestsForUser(user: AuthUser): Promise<LoanRequest[]> {
   const actualRole = user.trueRole || user.role;
   const path = 'requests';
   try {
+    if (actualRole === 'admin') {
+      await migrateLegacyBidangInFirestoreIfNeeded(user);
+    }
+
     const q =
       actualRole === 'pemohon'
         ? query(collection(db, 'requests'), where('ownerBidang', '==', user.bidang), limit(100))
@@ -600,16 +810,21 @@ async function syncPublicSummaryAfterChange(user: AuthUser, mutatedRequest?: Loa
   const actualRole = user.trueRole || user.role;
   const portalRef = doc(db, 'public_summary', 'portal');
   try {
+    const portalSnap = await getDoc(portalRef);
+    const current = portalSnap.exists() ? (portalSnap.data() as Record<string, unknown>) : null;
+    const preservedAccounts =
+      current && Array.isArray(current.akunPublik) && current.akunPublik.length <= 20
+        ? { akunPublik: current.akunPublik }
+        : {};
+
     if (actualRole !== 'pemohon') {
       const snap = await getDocs(query(collection(db, 'requests'), orderBy('createdAt', 'desc'), limit(100)));
       const all = snap.docs.map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>));
       const payload = buildPublicSummaryPayload(all);
-      await setDoc(portalRef, { ...payload, updatedAt: serverTimestamp() });
+      await setDoc(portalRef, { ...payload, ...preservedAccounts, updatedAt: serverTimestamp() });
       return;
     }
 
-    const portalSnap = await getDoc(portalRef);
-    const current = portalSnap.exists() ? (portalSnap.data() as Record<string, unknown>) : null;
     const existingList = Array.isArray(current?.pengingatAktif)
       ? (current!.pengingatAktif as PublicServiceReminder[])
       : [];
@@ -634,6 +849,7 @@ async function syncPublicSummaryAfterChange(user: AuthUser, mutatedRequest?: Loa
         ? Math.max(0, Number(current?.suratIzinTerbit || 0))
         : 0,
       pengingatAktif: nextList,
+      ...preservedAccounts,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1499,9 +1715,60 @@ export async function fetchAllUsersAdmin(): Promise<PublicUserOption[]> {
   }
 }
 
+async function syncPublicAccountDirectory(allUsers: PublicUserOption[]): Promise<void> {
+  const portalRef = doc(db, 'public_summary', 'portal');
+  const akunPublik = OFFICIAL_ROLE_DIRECTORY.slice(0, 20).map((preset) => {
+    const presetEmail = (preset.email || buildInstitutionalEmail(preset.username)).toLowerCase();
+    const matched =
+      allUsers.find((u) => (u.email || '').toLowerCase() === presetEmail) ||
+      allUsers.find((u) => u.id === preset.id);
+
+    const src = matched || preset;
+    return {
+      id: preset.id,
+      username: cleanText(src.username, 80) || preset.username,
+      nama: cleanText(src.nama, 150) || preset.nama,
+      nip: cleanText(src.nip, 50) || '-',
+      jabatan: cleanText(src.jabatan, 150),
+      bidang: cleanText(src.bidang, 200) || preset.bidang,
+      role: src.role,
+      roleLabel: cleanText(src.roleLabel, 100) || ROLE_LABELS[src.role] || preset.roleLabel,
+      active: Boolean(src.active),
+    };
+  });
+
+  try {
+    const portalSnap = await getDoc(portalRef);
+    if (portalSnap.exists()) {
+      const current = portalSnap.data() as Record<string, unknown>;
+      await setDoc(portalRef, {
+        standarLayananLabel: cleanText(current.standarLayananLabel, 80) || 'Maks. 1 Hari Kerja',
+        antreanTindakLanjut: Math.max(0, Number(current.antreanTindakLanjut || 0)),
+        melewati1HariKerja: Math.max(0, Number(current.melewati1HariKerja || 0)),
+        keterlambatanPengembalian: Math.max(0, Number(current.keterlambatanPengembalian || 0)),
+        totalPermohonanAktif: Math.max(0, Number(current.totalPermohonanAktif || 0)),
+        suratIzinTerbit: Math.max(0, Number(current.suratIzinTerbit || 0)),
+        pengingatAktif: Array.isArray(current.pengingatAktif)
+          ? (current.pengingatAktif as PublicServiceReminder[]).slice(0, 30)
+          : [],
+        akunPublik,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const reqSnap = await getDocs(query(collection(db, 'requests'), orderBy('createdAt', 'desc'), limit(100)));
+      const allReqs = reqSnap.docs.map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>));
+      const payload = buildPublicSummaryPayload(allReqs);
+      await setDoc(portalRef, { ...payload, akunPublik, updatedAt: serverTimestamp() });
+    }
+  } catch (err) {
+    console.warn('Sinkronisasi direktori akun publik dilewati:', err);
+  }
+}
+
 export async function updateUserAdmin(
   target: PublicUserOption,
   updates: Partial<{
+    username: string;
     nama: string;
     nip: string;
     jabatan: string;
@@ -1510,15 +1777,30 @@ export async function updateUserAdmin(
     active: boolean;
   }>
 ): Promise<void> {
+  const cleanNama = updates.nama !== undefined ? cleanText(updates.nama, 150) : undefined;
+  const cleanUsername = updates.username !== undefined ? cleanText(updates.username, 80) : undefined;
+  const cleanBidang = updates.bidang !== undefined ? cleanText(updates.bidang, 200) : undefined;
+
+  if (cleanNama !== undefined && cleanNama.length < 2) {
+    throw new Error('Nama pengguna minimal harus terdiri dari 2 karakter.');
+  }
+  if (cleanUsername !== undefined && cleanUsername.length < 2) {
+    throw new Error('Identitas login (username) minimal harus terdiri dari 2 karakter.');
+  }
+  if (cleanBidang !== undefined && cleanBidang.length < 2) {
+    throw new Error('Unit bidang minimal harus terdiri dari 2 karakter.');
+  }
+
   const nextRole = updates.role || target.role;
   const nextRoleLabel = ROLE_LABELS[nextRole] || target.roleLabel;
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'users', target.id), {
-      ...(updates.nama !== undefined ? { nama: cleanText(updates.nama, 150) } : {}),
+      ...(cleanUsername !== undefined ? { username: cleanUsername } : {}),
+      ...(cleanNama !== undefined ? { nama: cleanNama } : {}),
       ...(updates.nip !== undefined ? { nip: cleanText(updates.nip, 50) } : {}),
       ...(updates.jabatan !== undefined ? { jabatan: cleanText(updates.jabatan, 150) } : {}),
-      ...(updates.bidang !== undefined ? { bidang: cleanText(updates.bidang, 200) } : {}),
+      ...(cleanBidang !== undefined ? { bidang: cleanBidang } : {}),
       ...(updates.role !== undefined ? { role: nextRole, roleLabel: nextRoleLabel } : {}),
       ...(updates.active !== undefined ? { active: Boolean(updates.active) } : {}),
       updatedAt: serverTimestamp(),
@@ -1535,6 +1817,13 @@ export async function updateUserAdmin(
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${target.id}`);
+  }
+
+  try {
+    const allUsers = await fetchAllUsersAdmin();
+    await syncPublicAccountDirectory(allUsers);
+  } catch (err) {
+    console.warn('Sinkronisasi daftar akun publik setelah pembaruan pengguna dilewati:', err);
   }
 }
 
