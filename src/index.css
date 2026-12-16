@@ -34,8 +34,20 @@
   animation: sipas-marquee 28s linear infinite;
 }
 
-.sipas-marquee:hover {
+.sipas-marquee-slow {
+  animation: sipas-marquee 38s linear infinite;
+}
+
+.sipas-marquee:hover,
+.sipas-marquee-slow:hover {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sipas-marquee,
+  .sipas-marquee-slow {
+    animation: none;
+  }
 }
 
 @media print {

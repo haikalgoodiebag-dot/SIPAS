@@ -3,23 +3,31 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Database,
+  Copy,
+  Download,
   Eye,
   EyeOff,
   FileCheck2,
   KeyRound,
-  Lock,
   LogIn,
   Printer,
   ShieldCheck,
-  UserCheck,
 } from 'lucide-react';
-import { ALUR_RESMI_TAHAPAN, BOOTSTRAP_ADMIN_EMAIL, OFFICIAL_ROLE_DIRECTORY } from '../constants/officialData';
+import {
+  ALUR_RESMI_TAHAPAN,
+  BOOTSTRAP_ADMIN_EMAIL,
+  formatTanggalSingkat,
+  OFFICIAL_ROLE_DIRECTORY,
+} from '../constants/officialData';
 import type { PublicPortalSummary, PublicUserOption } from '../types';
 import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { BanjarmasinCrestSvg } from './OfficialCrest';
+import { RequestsRunningTicker } from './RequestsRunningTicker';
 
 interface LandingPortalProps {
   summary: PublicPortalSummary | null;
@@ -34,6 +42,22 @@ interface LandingPortalProps {
 }
 
 const DEPO_ARSIP_PHOTO = '/assets/aistudio/Depo-Arsip-Depan-00_39a64ea5.jpg';
+
+function buildCredentialsPlainText(accounts: PublicUserOption[]): string {
+  const header = [
+    'DAFTAR USERNAME & KATA SANDI AKUN SIPAS DISPERSIP KOTA BANJARMASIN',
+    '==================================================================',
+    '',
+  ];
+  const lines = accounts.map((acc, idx) => {
+    const authInfo =
+      acc.role === 'admin'
+        ? `Masuk dengan Akun Google (${BOOTSTRAP_ADMIN_EMAIL})`
+        : `Kata Sandi: ${acc.demoPasswordHint || 'Dispersip#2026'}`;
+    return `${idx + 1}. ${acc.roleLabel} — ${acc.nama}\n   Username : ${acc.username}\n   Email    : ${acc.email || '-'}\n   Akses    : ${authInfo}`;
+  });
+  return [...header, ...lines, '', 'Catatan: Pengelola dapat mengubah nama & identitas login melalui Panel Administrator.'].join('\n');
+}
 
 export const LandingPortal: React.FC<LandingPortalProps> = ({
   summary,
@@ -54,8 +78,11 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   const [loginError, setLoginError] = useState<string>('');
   const [imgFailed, setImgFailed] = useState<boolean>(false);
   const [preparedNote, setPreparedNote] = useState<string>('');
+  const [queueTab, setQueueTab] = useState<'baru' | 'semua'>('baru');
+  const [showCredentialsTable, setShowCredentialsTable] = useState<boolean>(false);
+  const [copiedCreds, setCopiedCreds] = useState<boolean>(false);
 
-  const loginPanelRef = useRef<HTMLDivElement | null>(null);
+  const loginSectionRef = useRef<HTMLElement | null>(null);
   const accountSelectRef = useRef<HTMLSelectElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -80,6 +107,17 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   const isAdminSelected =
     selectedAccount?.role === 'admin' || normalizedIdentifier === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
+  const allActiveItems = summary?.pengingatAktif || [];
+  const newlySubmittedItems = allActiveItems.filter((item) => item.status === 'Diajukan');
+  const displayedQueueItems = queueTab === 'baru' ? newlySubmittedItems : allActiveItems;
+
+  const scrollToLogin = () => {
+    loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => {
+      accountSelectRef.current?.focus();
+    }, 320);
+  };
+
   const handlePrepareAccount = (accountId: string, label?: string, fallbackBidang?: string) => {
     const matched =
       accounts.find((a) => a.id === accountId) ||
@@ -89,19 +127,19 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     setPassword('');
     setLoginError('');
     if (matched?.role === 'admin') {
-      setPreparedNote(`Akun Administrator dipilih. Klik tombol "Masuk dengan Akun Google" untuk melanjutkan.`);
+      setPreparedNote('Akun Administrator dipilih. Klik "Masuk dengan Akun Google" untuk melanjutkan.');
     } else if (label || matched) {
       const displayLabel = matched ? `${matched.roleLabel} (${matched.username})` : label;
-      setPreparedNote(`Akun "${displayLabel}" telah dipilih. Masukkan kata sandi untuk masuk.`);
+      setPreparedNote(`Akun "${displayLabel}" telah disiapkan. Masukkan kata sandi untuk masuk.`);
     }
-    loginPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => {
       if (matched && matched.role !== 'admin') {
         passwordInputRef.current?.focus();
       } else {
         accountSelectRef.current?.focus();
       }
-    }, 280);
+    }, 300);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -146,43 +184,79 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
       setPassword(acc.demoPasswordHint || '');
       setPreparedNote(`Akun "${acc.nama}" (${acc.username}) telah disiapkan beserta kata sandinya.`);
     }
-    loginPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => {
       if (acc.role !== 'admin') {
         passwordInputRef.current?.focus();
       }
-    }, 280);
+    }, 300);
+  };
+
+  const handleDownloadCredentials = () => {
+    const content = buildCredentialsPlainText(accounts);
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'daftar-akun-sipas-dispersip.txt';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyCredentials = async () => {
+    const content = buildCredentialsPlainText(accounts);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedCreds(true);
+      window.setTimeout(() => setCopiedCreds(false), 2200);
+    } catch {
+      handleDownloadCredentials();
+    }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Bar Contract: Single row, 3 zones */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
+      {/* Top Bar Contract: Single row, exactly 3 zones */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
             href="#beranda"
-            className="text-lg font-bold tracking-tight text-[#0F294A] whitespace-nowrap shrink-0"
+            className="text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0"
           >
             SIPAS DISPERSIP
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <a href="#beranda" className="hover:text-[#0F294A] hover:underline underline-offset-4 whitespace-nowrap shrink-0">
+            <a
+              href="#beranda"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
               Beranda
             </a>
-            <a href="#papan-layanan" className="hover:text-[#0F294A] hover:underline underline-offset-4 whitespace-nowrap shrink-0">
-              Papan Layanan
+            <a
+              href="#pengajuan-baru"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Pengajuan Baru
             </a>
-            <a href="#alur-resmi" className="hover:text-[#0F294A] hover:underline underline-offset-4 whitespace-nowrap shrink-0">
-              Alur Resmi
+            <a
+              href="#alur-resmi"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Alur Layanan
             </a>
-            <a href="#daftar-peran" className="hover:text-[#0F294A] hover:underline underline-offset-4 whitespace-nowrap shrink-0">
-              Daftar Akun &amp; Sandi
+            <a
+              href="#akses-masuk"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Masuk Akun
             </a>
             <button
               type="button"
               onClick={onOpenVerifyTte}
-              className="hover:text-[#0F294A] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Verifikasi TTE
             </button>
@@ -191,8 +265,8 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => loginPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={scrollToLogin}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Masuk Sistem
             </button>
@@ -202,515 +276,322 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
 
       <LiveDateTimeTicker />
 
-      {/* External Database Status Banner */}
-      {summary && summary.demoMode ? (
+      <RequestsRunningTicker
+        loading={loadingSummary}
+        items={allActiveItems.map((item) => ({
+          id: item.requestId,
+          nomorPermohonan: item.nomorPermohonan,
+          namaAset: item.namaAset,
+          bidangPemohon: item.bidangPemohon,
+          status: item.status,
+          tanggalLabel: item.waktuMulai
+            ? formatTanggalSingkat(item.waktuMulai)
+            : item.createdAt
+              ? formatTanggalSingkat(item.createdAt)
+              : undefined,
+        }))}
+        onSelectItem={(tickerItem) => {
+          const matched = allActiveItems.find((a) => a.requestId === tickerItem.id);
+          if (matched) {
+            handlePrepareAccount(matched.targetAccountId, matched.targetRoleLabel, matched.bidangPemohon);
+          } else {
+            scrollToLogin();
+          }
+        }}
+      />
+
+      {summary && summary.demoMode && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-950">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs">
-            <div className="flex items-center gap-2 font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                <strong>Mode Demo, data tidak tersimpan permanen</strong> — Sistem belum terhubung ke database eksternal.
-              </span>
-            </div>
-            <span className="text-amber-800">
-              Data transaksi dikelola pada server aktif dan tidak disimpan hanya di Local Storage browser.
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-emerald-50 border-b border-emerald-200 text-emerald-950">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs">
-            <div className="flex items-center gap-2 font-medium">
-              <Database className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              <span>
-                <strong>Terhubung ke Database Cloud (Firebase Firestore)</strong> — Seluruh data permohonan, log audit,
-                dan arsip TTE tersimpan permanen.
-              </span>
-            </div>
-            <span className="text-emerald-800">
-              Bidang &amp; Pejabat masuk dengan Kata Sandi &middot; Khusus Administrator via Akun Google.
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2 text-xs font-medium">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>Mode Demo</strong> — Sistem belum terhubung ke database Firestore aktif.
             </span>
           </div>
         </div>
       )}
 
       <main className="flex-1">
-        {/* Hero Split: Introduction + Depo Arsip Photo alongside Account Login Panel */}
-        <section id="beranda" className="bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-              {/* Left Column: Title, Intro, Depo Arsip Building Photo */}
-              <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-xs font-semibold text-slate-600">
-                    <BanjarmasinCrestSvg className="w-8 h-9 shrink-0" />
-                    <span>Pemerintah Kota Banjarmasin &middot; Dinas Perpustakaan dan Kearsipan</span>
+        {/* 1. Editorial Government Hero + Service Metrics Strip */}
+        <section id="beranda" className="bg-white border-b border-slate-200/90">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+              {/* Left: Institutional Positioning & Primary CTAs */}
+              <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
+                <div className="flex items-center gap-3.5 text-xs text-slate-600">
+                  <BanjarmasinCrestSvg className="w-9 h-10 shrink-0" />
+                  <div className="leading-snug">
+                    <p className="font-semibold text-[#0B1F3A]">Pemerintah Kota Banjarmasin</p>
+                    <p className="text-slate-500">Dinas Perpustakaan dan Kearsipan</p>
                   </div>
-                  <h1
-                    className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#0F294A] leading-tight"
-                    style={{ textWrap: 'balance' }}
-                  >
-                    Sistem Peminjaman Aset Dinas Perpustakaan dan Kearsipan Kota Banjarmasin
-                  </h1>
-                  <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl">
-                    Menggantikan peminjaman fasilitas kantor secara verbal menjadi alur digital resmi terpadu 4 formulir.
-                    Menjamin pelacakan aset Barang Milik Daerah secara menyeluruh, kepastian jadwal, dan akuntabilitas
-                    pertanggungjawaban apabila terjadi keterlambatan, kerusakan, atau kehilangan.
-                  </p>
                 </div>
 
-                {/* Depo Arsip Photo Container */}
-                <div className="rounded-lg overflow-hidden border border-slate-200 bg-slate-100 flex-1 flex flex-col">
-                  <div className="relative flex-1 min-h-[220px] sm:min-h-[260px]">
-                    {!imgFailed ? (
-                      <img
-                        src={DEPO_ARSIP_PHOTO}
-                        alt="Gedung Depo Arsip Dinas Perpustakaan dan Kearsipan Kota Banjarmasin"
-                        onError={() => setImgFailed(true)}
-                        className="w-full h-full object-cover object-center min-h-[220px]"
-                      />
-                    ) : (
-                      <div className="w-full h-full min-h-[220px] bg-gradient-to-br from-[#0F294A] to-slate-800 flex flex-col items-center justify-center p-6 text-white text-center">
-                        <Building2 className="w-12 h-12 text-amber-400 mb-3" />
-                        <p className="font-semibold text-base">Gedung Depo Arsip DISPERSIP Kota Banjarmasin</p>
-                        <p className="text-xs text-slate-300 mt-1">Jl. K.S. Tubun RT.05 RW.01 Banjarmasin 70241</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="bg-[#0F294A] px-4 py-3 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                    <p className="text-xs font-semibold tracking-wide text-amber-300">
-                      Gedung Depo Arsip &amp; Fasilitas BMD
-                    </p>
-                    <p className="text-xs text-slate-200">
-                      Dinas Perpustakaan dan Kearsipan Kota Banjarmasin &middot; Jl. K.S. Tubun RT.05 RW.01
-                    </p>
-                  </div>
+                <h1
+                  className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold tracking-tight text-[#0B1F3A] leading-[1.13]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Sistem Layanan Peminjaman Aset Barang Milik Daerah
+                </h1>
+
+                <p className="text-base text-slate-600 leading-relaxed max-w-xl">
+                  Portal resmi terpadu untuk permohonan fasilitas kantor, verifikasi berjenjang, penerbitan Surat Izin
+                  ber-TTE Kepala Dinas, dan pengawasan serah terima aset secara transparan.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={scrollToLogin}
+                    className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Masuk Ruang Kerja</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenVerifyTte}
+                    className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#0B1F3A] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Verifikasi Surat Izin</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenBlankForms(1)}
+                    className="inline-flex items-center gap-1.5 px-3 py-3 text-sm font-medium text-slate-600 hover:text-[#0B1F3A] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Cetak Blangko</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Right Column: Login Panel (Password for Bidang/Pejabat, Google ONLY for Administrator) */}
-              <div ref={loginPanelRef} className="lg:col-span-5 flex flex-col">
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-6 sm:p-7 flex-1 flex flex-col justify-between">
-                  <div className="space-y-5">
-                    <div className="border-b border-slate-200 pb-4">
-                      <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-                        <Lock className="w-4 h-4 text-[#0F294A]" />
-                        <span>Panel Masuk Akun SIPAS</span>
-                      </h2>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Pilih akun unit bidang atau pejabat struktural lalu masukkan kata sandi. Khusus Administrator
-                        menggunakan tombol masuk dengan Akun Google.
+              {/* Right: Architectural Depo Arsip Visual */}
+              <div className="lg:col-span-6 flex">
+                <div className="relative w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 min-h-[280px] sm:min-h-[340px] lg:min-h-[380px]">
+                  {!imgFailed ? (
+                    <img
+                      src={DEPO_ARSIP_PHOTO}
+                      alt="Gedung Depo Arsip Dinas Perpustakaan dan Kearsipan Kota Banjarmasin"
+                      referrerPolicy="no-referrer"
+                      onError={() => setImgFailed(true)}
+                      className="w-full h-full object-cover object-center"
+                    />
+                  ) : (
+                    <div className="w-full h-full min-h-[320px] bg-gradient-to-br from-[#0B1F3A] to-slate-800 flex flex-col items-center justify-center p-8 text-white text-center">
+                      <Building2 className="w-14 h-14 text-amber-400 mb-3" />
+                      <p className="font-semibold text-lg">Gedung Depo Arsip DISPERSIP Kota Banjarmasin</p>
+                      <p className="text-xs text-slate-300 mt-1">Jl. K.S. Tubun RT.05 RW.01 Banjarmasin 70241</p>
+                    </div>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0B1F3A]/90 via-[#0B1F3A]/50 to-transparent px-6 py-5 text-white flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-amber-300">Gedung Depo Arsip &amp; Fasilitas BMD</p>
+                      <p className="text-sm font-medium text-white mt-0.5">
+                        Dinas Perpustakaan dan Kearsipan Kota Banjarmasin
                       </p>
                     </div>
-
-                    {preparedNote && (
-                      <div className="p-3 rounded-md bg-blue-50 border border-blue-200 text-xs text-blue-900">
-                        {preparedNote}
-                      </div>
-                    )}
-
-                    {summaryError && (
-                      <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
-                        <p className="font-semibold">{summaryError}</p>
-                        {onRetrySummary && (
-                          <button
-                            type="button"
-                            onClick={onRetrySummary}
-                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded cursor-pointer"
-                          >
-                            Muat Ulang Daftar Akun
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleLoginSubmit} className="space-y-4">
-                      <div>
-                        <label htmlFor="login-user-select" className="block text-xs font-semibold text-slate-800 mb-1.5">
-                          Pilih Akun Pengguna / Bidang
-                        </label>
-                        <select
-                          ref={accountSelectRef}
-                          id="login-user-select"
-                          value={selectedUserId}
-                          onChange={(e) => {
-                            const nextId = e.target.value;
-                            const nextAcc = accounts.find((a) => a.id === nextId);
-                            setSelectedUserId(nextId);
-                            setLoginIdentifier(
-                              nextAcc ? (nextAcc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : nextAcc.username) : ''
-                            );
-                            setPassword('');
-                            setLoginError('');
-                            setPreparedNote('');
-                          }}
-                          className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                        >
-                          <option value="">-- Pilih Akun Pengguna atau Ketik Manual di Bawah --</option>
-                          <optgroup label="Pejabat Struktural &amp; Pengelola">
-                            {pejabatAccounts.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.roleLabel} — {u.nama}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="Pemohon Per Bidang (4 Unit Kerja)">
-                            {bidangAccounts.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.nama !== u.bidang ? `${u.bidang} — ${u.nama}` : u.bidang}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="Administrator Sistem (Google Auth)">
-                            {adminAccounts.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.roleLabel} — {u.nama}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label htmlFor="login-identifier-input" className="block text-xs font-semibold text-slate-800 mb-1.5">
-                          Identitas Login (Username / Email)
-                        </label>
-                        <input
-                          id="login-identifier-input"
-                          type="text"
-                          value={loginIdentifier}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            const norm = val.trim().toLowerCase();
-                            const found = norm
-                              ? accounts.find(
-                                  (a) =>
-                                    a.username.toLowerCase() === norm ||
-                                    (a.email || '').toLowerCase() === norm ||
-                                    a.id.toLowerCase() === norm
-                                )
-                              : undefined;
-                            setLoginIdentifier(val);
-                            setSelectedUserId(found ? found.id : '');
-                            setLoginError('');
-                            setPreparedNote('');
-                          }}
-                          placeholder="Ketik atau ubah username / email (mis. pengurus.barang)"
-                          autoComplete="username"
-                          className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                        />
-                      </div>
-
-                      {selectedAccount && (
-                        <div className="p-3.5 rounded-md bg-white border border-slate-200 text-xs space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-slate-500">Akun Dipilih:</span>
-                            <span className="font-mono text-[11px] font-semibold text-[#0F294A]">
-                              {selectedAccount.username}
-                            </span>
-                          </div>
-                          <p className="font-semibold text-slate-900">{selectedAccount.nama}</p>
-                          <p className="text-slate-600">
-                            {selectedAccount.roleLabel} &middot; {selectedAccount.bidang}
-                          </p>
-                          {selectedAccount.nip && selectedAccount.nip !== '-' && (
-                            <p className="font-mono text-[11px] text-slate-500">NIP {selectedAccount.nip}</p>
-                          )}
-                        </div>
-                      )}
-
-                      {isAdminSelected ? (
-                        <div className="p-3.5 rounded-md bg-blue-50/70 border border-blue-200 text-xs text-slate-700 space-y-1">
-                          <p className="font-semibold text-[#0F294A]">Autentikasi Khusus Administrator</p>
-                          <p>
-                            Administrator masuk secara eksklusif menggunakan Akun Google terverifikasi (
-                            <span className="font-mono font-semibold">{BOOTSTRAP_ADMIN_EMAIL}</span>).
-                          </p>
-                        </div>
-                      ) : (
-                        <div>
-                          <label htmlFor="login-password-input" className="block text-xs font-semibold text-slate-800 mb-1.5">
-                            Kata Sandi
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              ref={passwordInputRef}
-                              id="login-password-input"
-                              type={showPassword ? 'text' : 'password'}
-                              value={password}
-                              onChange={(e) => {
-                                setPassword(e.target.value);
-                                setLoginError('');
-                              }}
-                              placeholder={
-                                selectedAccount
-                                  ? `Masukkan kata sandi ${selectedAccount.username}`
-                                  : loginIdentifier.trim()
-                                    ? `Masukkan kata sandi untuk ${loginIdentifier.trim()}`
-                                    : 'Masukkan kata sandi akun operasional'
-                              }
-                              autoComplete="current-password"
-                              className="w-full pl-9 pr-10 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowPassword((prev) => !prev)}
-                              aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 p-1 cursor-pointer"
-                            >
-                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {(loginError || authError) && (() => {
-                        const rawErr = loginError || authError || '';
-                        const isProviderDisabled = rawErr.includes('EMAIL_PASSWORD_DISABLED:');
-                        const cleanErr = rawErr.replace('EMAIL_PASSWORD_DISABLED:', '').trim();
-                        return (
-                          <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed space-y-2">
-                            <p>{cleanErr}</p>
-                            {isProviderDisabled && (
-                              <a
-                                href="https://console.firebase.google.com/project/gen-lang-client-0831384960/authentication/providers"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 text-[#0F294A] font-semibold rounded hover:bg-red-100/60 transition-colors"
-                              >
-                                <span>Buka Pengaturan Email/Password di Firebase Console</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      <button
-                        type="submit"
-                        disabled={loginLoading}
-                        className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] disabled:opacity-60 rounded-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <LogIn className="w-4 h-4" />
-                        <span>
-                          {loginLoading
-                            ? isAdminSelected
-                              ? 'Menghubungkan ke Google...'
-                              : 'Memverifikasi Kata Sandi...'
-                            : isAdminSelected
-                              ? 'Masuk dengan Akun Google'
-                              : 'Masuk ke Ruang Kerja'}
-                        </span>
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">Verifikasi Surat Izin Resmi</p>
-                        <p className="text-[11px] text-slate-600">
-                          Cek keaslian TTE Kepala Dinas via Kode, SHA-256, atau QR Code tanpa login.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={onOpenVerifyTte}
-                        className="w-full py-2.5 px-3 text-xs font-semibold text-[#0F294A] bg-white border border-[#0F294A]/30 hover:bg-slate-100 rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
-                        <span>Verifikasi TTE</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenBlankForms(1)}
-                        className="w-full py-2.5 px-3 text-xs font-semibold text-[#0F294A] bg-white border border-[#0F294A]/30 hover:bg-slate-100 rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Printer className="w-4 h-4 shrink-0" />
-                        <span>Cetak Blangko (1–4)</span>
-                      </button>
-                    </div>
+                    <p className="text-xs text-slate-200 whitespace-nowrap">Jl. K.S. Tubun RT.05 RW.01</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* 4-Column Service Indicator Strip */}
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span>Standar Waktu Layanan</span>
-                  <Clock className="w-4 h-4 text-[#0F294A]" />
+            {/* Full-Width 4-Column Service Metrics Bar */}
+            <div className="mt-12 bg-slate-50/70 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Standar Layanan</span>
+                  <Clock className="w-4 h-4 text-[#0B1F3A]" />
                 </div>
-                <p className="text-xl font-bold text-[#0F294A] mt-2 tabular-nums">
+                <p className="text-xl font-bold text-[#0B1F3A] mt-2 tabular-nums">
                   {summary?.indikator.standarLayananLabel || 'Maks. 1 Hari Kerja'}
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Sejak pengajuan hingga serah terima aset</p>
+                <p className="text-xs text-slate-500 mt-1">Pengajuan hingga serah terima</p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between text-xs text-slate-600">
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
                   <span>Antrean Tindak Lanjut</span>
                   <FileCheck2 className="w-4 h-4 text-blue-700" />
                 </div>
                 <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
                   {loadingSummary ? '—' : summary?.indikator.antreanTindakLanjut ?? 0} Berkas
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Menunggu verifikasi, paraf, atau serah terima</p>
+                <p className="text-xs text-slate-500 mt-1">Menunggu verifikasi atau paraf</p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between text-xs text-slate-600">
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
                   <span>Melewati 1 Hari Kerja</span>
                   <AlertTriangle className="w-4 h-4 text-amber-600" />
                 </div>
                 <p className="text-2xl font-bold text-amber-700 mt-2 tabular-nums">
                   {loadingSummary ? '—' : summary?.indikator.melewati1HariKerja ?? 0} Berkas
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Melampaui standar layanan 1 hari kerja</p>
+                <p className="text-xs text-slate-500 mt-1">Melampaui standar layanan</p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span>Keterlambatan Pengembalian</span>
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Keterlambatan Kembali</span>
                   <AlertTriangle className="w-4 h-4 text-red-600" />
                 </div>
                 <p className="text-2xl font-bold text-red-700 mt-2 tabular-nums">
                   {loadingSummary ? '—' : summary?.indikator.keterlambatanPengembalian ?? 0} Aset
                 </p>
-                <p className="text-xs text-slate-500 mt-1">Melewati batas jadwal kembali yang disetujui</p>
+                <p className="text-xs text-slate-500 mt-1">Melewati jadwal pengembalian</p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Papan Notifikasi & Pengingat Layanan Aktif (Bebas Data Pribadi Pegawai) */}
-        <section id="papan-layanan" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+        {/* 2. Minimalist Newly Submitted Requests List (Essential Data Only) */}
+        <section id="pengajuan-baru" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
             <div>
-              <h2 className="text-xl font-bold text-[#0F294A]">Papan Notifikasi &amp; Pengingat Layanan Aktif</h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Pemantauan antrean layanan secara transparan dan bebas data pribadi pegawai. Gunakan tombol siapkan akun
-                untuk menindaklanjuti berkas terkait.
+              <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Pengajuan Baru Diajukan</h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Ringkasan minimalis pengajuan masuk berisi nomor berkas, aset, bidang pemohon, dan waktu pengajuan.
               </p>
             </div>
-            <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
-              {summary?.pengingatAktif.length || 0} layanan aktif dipantau
-            </span>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-200/75 rounded-lg shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setQueueTab('baru')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  queueTab === 'baru'
+                    ? 'bg-white text-[#0B1F3A] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Baru Diajukan ({newlySubmittedItems.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueueTab('semua')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  queueTab === 'semua'
+                    ? 'bg-white text-[#0B1F3A] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Semua Antrean ({allActiveItems.length})
+              </button>
+            </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             {loadingSummary ? (
-              <div className="p-8 text-center text-sm text-slate-500">Memuat papan pengingat layanan...</div>
-            ) : !summary || summary.pengingatAktif.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-600">
-                Belum ada antrean layanan aktif saat ini.
+              <div className="p-8 text-center text-sm text-slate-500">Memuat daftar pengajuan terbaru...</div>
+            ) : displayedQueueItems.length === 0 ? (
+              <div className="p-10 text-center space-y-2.5">
+                <p className="text-sm text-slate-600">
+                  {queueTab === 'baru'
+                    ? 'Belum ada pengajuan baru dengan status "Diajukan" saat ini.'
+                    : 'Belum ada antrean layanan aktif saat ini.'}
+                </p>
+                {queueTab === 'baru' && allActiveItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setQueueTab('semua')}
+                    className="text-xs font-semibold text-[#0B1F3A] hover:underline underline-offset-4 cursor-pointer"
+                  >
+                    Lihat {allActiveItems.length} antrean aktif lainnya &rarr;
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-200">
-                {summary.pengingatAktif.map((item) => (
-                  <div
-                    key={item.requestId}
-                    className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
-                  >
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                        <span className="font-mono font-bold text-[#0F294A] tabular-nums">
-                          {item.nomorPermohonan}
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">
-                          /
-                        </span>
-                        <span className="font-medium text-slate-700">{item.bidangPemohon}</span>
-                        <span className="text-slate-300" aria-hidden="true">
-                          &middot;
-                        </span>
-                        <span className="text-slate-600 tabular-nums">Durasi proses: {item.durasiLabel}</span>
-                      </div>
+              <div className="divide-y divide-slate-100">
+                {displayedQueueItems.map((item) => {
+                  const essentialDate = item.waktuMulai
+                    ? formatTanggalSingkat(item.waktuMulai)
+                    : item.createdAt
+                      ? formatTanggalSingkat(item.createdAt)
+                      : item.durasiLabel;
 
-                      <p className="text-sm font-semibold text-slate-900">{item.namaAset}</p>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                        <span className="font-medium text-slate-800">{item.tahapSaatIni}</span>
-                        <span className="text-slate-300" aria-hidden="true">
-                          &middot;
-                        </span>
-                        <span>{item.ringkasanTindakLanjut}</span>
-                      </div>
-
-                      {(item.melewati1HariKerja || item.terlambatPengembalian) && (
-                        <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold">
-                          {item.melewati1HariKerja && (
-                            <span className="inline-flex items-center gap-1 text-amber-800">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              <span>Peringatan: Melewati standar 1 hari kerja</span>
-                            </span>
-                          )}
-                          {item.terlambatPengembalian && (
-                            <span className="inline-flex items-center gap-1 text-red-700">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              <span>Terlambat Pengembalian</span>
-                            </span>
+                  return (
+                    <div
+                      key={item.requestId}
+                      className="px-5 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="font-mono text-xs font-semibold text-[#0B1F3A] tabular-nums">
+                            {item.nomorPermohonan}
+                          </span>
+                          <span className="text-slate-300" aria-hidden="true">
+                            &middot;
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900">{item.namaAset}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+                          <span className="text-slate-600 font-medium">{item.bidangPemohon}</span>
+                          {queueTab === 'semua' && (
+                            <>
+                              <span className="text-slate-300" aria-hidden="true">
+                                &middot;
+                              </span>
+                              <span className="text-[#0B1F3A] font-medium">{item.status}</span>
+                            </>
                           )}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between lg:justify-end gap-4 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
-                      <div className="text-left lg:text-right">
-                        <p className="text-[11px] text-slate-500">Penanggung Jawab Tahap Ini</p>
-                        <p className="text-xs font-semibold text-slate-800">{item.targetRoleLabel}</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handlePrepareAccount(item.targetAccountId, item.targetRoleLabel, item.bidangPemohon)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-[#0F294A] hover:text-white border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span>Siapkan Akun Terkait</span>
-                      </button>
+
+                      <div className="flex items-center justify-between md:justify-end gap-5 shrink-0">
+                        <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">{essentialDate}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePrepareAccount(item.targetAccountId, item.targetRoleLabel, item.bidangPemohon)
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1F3A] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>Proses</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         </section>
 
-        {/* Ringkasan 4 Tahap Alur Resmi */}
-        <section id="alur-resmi" className="bg-white border-y border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-            <div className="mb-6">
-              <h2 className="text-xl font-bold text-[#0F294A]">Ringkasan 4 Tahap Alur Resmi Peminjaman Aset</h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Satu nomor permohonan otomatis menghubungkan seluruh dokumen mulai dari pengajuan hingga pengembalian
-                beserta jejak audit permanen.
+        {/* 3. Official 4-Stage Workflow */}
+        <section id="alur-resmi" className="bg-white border-y border-slate-200/90">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+            <div className="max-w-2xl mb-8">
+              <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Alur Resmi Peminjaman Aset</h2>
+              <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                Satu nomor permohonan menghubungkan seluruh tahapan formulir hingga pengembalian aset dengan jejak audit
+                permanen.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200 bg-white">
               {ALUR_RESMI_TAHAPAN.map((tahap, idx) => (
-                <div key={tahap.nomor} className="bg-slate-50 border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
+                <div key={tahap.nomor} className="p-6 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                      <span className="font-mono text-[#0F294A]">Tahap {tahap.nomor}</span>
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span className="font-mono font-semibold text-[#0B1F3A] tabular-nums">{tahap.nomor}.</span>
                       <span>{tahap.formulir}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 mt-2">{tahap.judul}</h3>
+                    <h3 className="text-base font-bold text-slate-900 mt-3">{tahap.judul}</h3>
                     <p className="text-xs text-slate-600 mt-2 leading-relaxed">{tahap.ringkasan}</p>
                   </div>
-                  <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[#0F294A] truncate">{tahap.pelaku}</span>
+
+                  <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-700 truncate">{tahap.pelaku}</span>
                     <button
                       type="button"
                       onClick={() => onOpenBlankForms((idx + 1) as 1 | 2 | 3 | 4)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-[#0F294A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1F3A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Printer className="w-3 h-3" />
-                      <span>Cetak Blangko</span>
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Blangko</span>
                     </button>
                   </div>
                 </div>
@@ -719,63 +600,308 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
           </div>
         </section>
 
-        {/* Daftar Akun Per Bidang & Pejabat Struktural */}
-        <section id="daftar-peran" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-          <div className="mb-5">
-            <h2 className="text-xl font-bold text-[#0F294A]">Daftar Akun Per Bidang &amp; Pejabat Struktural</h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1">
-              Tersedia 4 akun pemohon per bidang dan 4 akun pejabat struktural dengan kata sandi masing-masing, serta 1
-              akun Administrator menggunakan Masuk dengan Google.
-            </p>
-          </div>
+        {/* 4. Focused Workspace Sign-In & Reference Directory */}
+        <section id="akses-masuk" ref={loginSectionRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            {/* Left Info & Quick Tools */}
+            <div className="lg:col-span-5 space-y-6">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Akses Ruang Kerja SIPAS</h2>
+                <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                  Gunakan akun bidang atau pejabat struktural dengan kata sandi masing-masing. Khusus Administrator
+                  Sistem menggunakan Akun Google terverifikasi.
+                </p>
+              </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs">
-                  <th className="py-3 px-4 font-semibold">Peran</th>
-                  <th className="py-3 px-4 font-semibold">Nama Pejabat / Unit Bidang</th>
-                  <th className="py-3 px-4 font-semibold">Username</th>
-                  <th className="py-3 px-4 font-semibold">Kata Sandi Awal / Akses</th>
-                  <th className="py-3 px-4 font-semibold text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">{acc.roleLabel}</td>
-                    <td className="py-3 px-4 text-slate-800">
-                      <div className="font-semibold">{acc.nama}</div>
-                      <div className="text-xs text-slate-500">{acc.jabatan}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">{acc.username}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">
-                      {acc.role === 'admin' ? (
-                        <span className="font-sans font-semibold text-[#0F294A]">Masuk dengan Google (Admin)</span>
-                      ) : (
-                        <span>{acc.demoPasswordHint || 'Dispersip#2026'}</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+              <div className="border-t border-slate-200 pt-5 space-y-3 text-xs text-slate-600">
+                <p className="font-semibold text-slate-900">Layanan Publik &amp; Referensi Akun</p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCredentialsTable((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {showCredentialsTable ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    <span>{showCredentialsTable ? 'Tutup Daftar Akun' : `Lihat Daftar Akun & Sandi (${accounts.length})`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCredentials()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {copiedCreds ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedCreds ? 'Tersalin' : 'Salin Daftar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCredentials}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Simpan (.txt)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Login Card */}
+            <div className="lg:col-span-7">
+              <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm space-y-5">
+                {preparedNote && (
+                  <div className="py-2.5 px-3.5 rounded-lg bg-blue-50/80 border border-blue-200 text-xs text-blue-950">
+                    {preparedNote}
+                  </div>
+                )}
+
+                {summaryError && (
+                  <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
+                    <p className="font-semibold">{summaryError}</p>
+                    {onRetrySummary && (
                       <button
                         type="button"
-                        onClick={() => selectAccountFromTable(acc)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-slate-100 hover:bg-[#0F294A] hover:text-white rounded transition-colors cursor-pointer"
+                        onClick={onRetrySummary}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-md cursor-pointer"
                       >
-                        <span>Pilih Akun</span>
-                        <ArrowRight className="w-3 h-3" />
+                        Muat Ulang Daftar Akun
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handleLoginSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="login-user-select" className="block text-xs font-semibold text-slate-800 mb-1.5">
+                        Pilih Akun Pengguna / Bidang
+                      </label>
+                      <select
+                        ref={accountSelectRef}
+                        id="login-user-select"
+                        value={selectedUserId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const nextAcc = accounts.find((a) => a.id === nextId);
+                          setSelectedUserId(nextId);
+                          setLoginIdentifier(
+                            nextAcc ? (nextAcc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : nextAcc.username) : ''
+                          );
+                          setPassword('');
+                          setLoginError('');
+                          setPreparedNote('');
+                        }}
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
+                      >
+                        <option value="">-- Pilih Akun atau Ketik Manual --</option>
+                        <optgroup label="Pejabat Struktural &amp; Pengelola">
+                          {pejabatAccounts.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.roleLabel} — {u.nama}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Pemohon Per Bidang (4 Unit Kerja)">
+                          {bidangAccounts.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.nama !== u.bidang ? `${u.bidang} — ${u.nama}` : u.bidang}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Administrator Sistem (Google Auth)">
+                          {adminAccounts.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.roleLabel} — {u.nama}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="login-identifier-input"
+                        className="block text-xs font-semibold text-slate-800 mb-1.5"
+                      >
+                        Identitas Login (Username / Email)
+                      </label>
+                      <input
+                        id="login-identifier-input"
+                        type="text"
+                        value={loginIdentifier}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const norm = val.trim().toLowerCase();
+                          const found = norm
+                            ? accounts.find(
+                                (a) =>
+                                  a.username.toLowerCase() === norm ||
+                                  (a.email || '').toLowerCase() === norm ||
+                                  a.id.toLowerCase() === norm
+                              )
+                            : undefined;
+                          setLoginIdentifier(val);
+                          setSelectedUserId(found ? found.id : '');
+                          setLoginError('');
+                          setPreparedNote('');
+                        }}
+                        placeholder="Ketik username / email (mis. pengurus.barang)"
+                        autoComplete="username"
+                        className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedAccount && (
+                    <div className="py-2.5 border-y border-slate-100 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-900">{selectedAccount.nama}</span>
+                        <span className="mx-2 text-slate-300" aria-hidden="true">
+                          &middot;
+                        </span>
+                        <span className="text-slate-600">{selectedAccount.roleLabel}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#0B1F3A]">{selectedAccount.username}</span>
+                    </div>
+                  )}
+
+                  {isAdminSelected ? (
+                    <div className="py-2.5 border-y border-blue-100 text-xs text-slate-700 space-y-1">
+                      <p className="font-semibold text-[#0B1F3A]">Autentikasi Khusus Administrator</p>
+                      <p>
+                        Masuk menggunakan Akun Google terverifikasi (
+                        <span className="font-mono font-semibold">{BOOTSTRAP_ADMIN_EMAIL}</span>).
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="login-password-input" className="block text-xs font-semibold text-slate-800 mb-1.5">
+                        Kata Sandi
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={passwordInputRef}
+                          id="login-password-input"
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            setLoginError('');
+                          }}
+                          placeholder={
+                            selectedAccount
+                              ? `Masukkan kata sandi ${selectedAccount.username}`
+                              : loginIdentifier.trim()
+                                ? `Masukkan kata sandi untuk ${loginIdentifier.trim()}`
+                                : 'Masukkan kata sandi akun operasional'
+                          }
+                          autoComplete="current-password"
+                          className="w-full pl-9 pr-10 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 p-1 cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {(loginError || authError) && (() => {
+                    const rawErr = loginError || authError || '';
+                    const isProviderDisabled = rawErr.includes('EMAIL_PASSWORD_DISABLED:');
+                    const cleanErr = rawErr.replace('EMAIL_PASSWORD_DISABLED:', '').trim();
+                    return (
+                      <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed space-y-2">
+                        <p>{cleanErr}</p>
+                        {isProviderDisabled && (
+                          <a
+                            href="https://console.firebase.google.com/project/gen-lang-client-0831384960/authentication/providers"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 text-[#0B1F3A] font-semibold rounded-md hover:bg-red-100/60 transition-colors"
+                          >
+                            <span>Buka Pengaturan Email/Password di Firebase Console</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  <button
+                    type="submit"
+                    disabled={loginLoading}
+                    className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>
+                      {loginLoading
+                        ? isAdminSelected
+                          ? 'Menghubungkan ke Google...'
+                          : 'Memverifikasi Kata Sandi...'
+                        : isAdminSelected
+                          ? 'Masuk dengan Akun Google'
+                          : 'Masuk ke Ruang Kerja'}
+                    </span>
+                  </button>
+                </form>
+              </div>
+            </div>
           </div>
+
+          {/* Collapsible Accounts & Passwords Reference Table */}
+          {showCredentialsTable && (
+            <div id="daftar-peran" className="mt-8 bg-white border border-slate-200 rounded-xl overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 text-xs">
+                    <th className="py-3 px-5 font-semibold">Peran</th>
+                    <th className="py-3 px-5 font-semibold">Nama Pejabat / Unit Bidang</th>
+                    <th className="py-3 px-5 font-semibold">Username</th>
+                    <th className="py-3 px-5 font-semibold">Kata Sandi / Akses</th>
+                    <th className="py-3 px-5 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {accounts.map((acc) => (
+                    <tr key={acc.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-5 font-medium text-slate-900 whitespace-nowrap">{acc.roleLabel}</td>
+                      <td className="py-3 px-5 text-slate-800">
+                        <div className="font-semibold">{acc.nama}</div>
+                        <div className="text-xs text-slate-500">{acc.jabatan}</div>
+                      </td>
+                      <td className="py-3 px-5 font-mono text-xs text-slate-700 whitespace-nowrap">{acc.username}</td>
+                      <td className="py-3 px-5 font-mono text-xs text-slate-700 whitespace-nowrap">
+                        {acc.role === 'admin' ? (
+                          <span className="font-sans font-semibold text-[#0B1F3A]">Masuk dengan Google</span>
+                        ) : (
+                          <span>{acc.demoPasswordHint || 'Dispersip#2026'}</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => selectAccountFromTable(acc)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-slate-100 hover:bg-[#0B1F3A] hover:text-white rounded-md transition-colors cursor-pointer"
+                        >
+                          <span>Siapkan</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
 
-      {/* Official Government Footer */}
-      <footer className="bg-[#0F294A] text-slate-200 border-t border-slate-800">
+      {/* Quiet Institutional Footer */}
+      <footer className="bg-[#0B1F3A] text-slate-200 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-start gap-3.5">
             <BanjarmasinCrestSvg className="w-10 h-11 shrink-0" />
@@ -792,7 +918,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+          <div className="flex flex-wrap items-center gap-5 text-xs text-slate-300">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />
               <span>Standar Layanan 1 Hari Kerja</span>

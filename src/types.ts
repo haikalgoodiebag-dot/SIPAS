@@ -231,6 +231,9 @@ export interface PublicServiceReminder {
   melewati1HariKerja: boolean;
   terlambatPengembalian: boolean;
   ringkasanTindakLanjut: string;
+  createdAt?: string;
+  waktuMulai?: string;
+  waktuSelesai?: string;
 }
 
 export interface PublicPortalSummary {

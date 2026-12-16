@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Bell,
   CheckCheck,
   Clock,
@@ -34,6 +35,7 @@ import { Formulir3View } from './Formulir3View';
 import { Formulir4View } from './Formulir4View';
 import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { AdminPanelView, AssetsCatalogView, ReportsView } from './ReportsAndAdminView';
+import { RequestsRunningTicker } from './RequestsRunningTicker';
 
 interface WorkspaceDashboardProps {
   user: AuthUser;
@@ -268,13 +270,26 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     return true;
   });
 
+  const newlySubmittedRequests = requests.filter((r) => r.status === 'Diajukan');
+  const inProgressRequests = requests.filter(
+    (r) =>
+      r.status === 'Terverifikasi (Menunggu Persetujuan Kasubbag)' ||
+      r.status === 'Disetujui (Proses Paraf & Pengesahan Surat Izin)' ||
+      r.status === 'Surat Izin Terbit (Siap Serah Terima)' ||
+      r.status === 'Dikembalikan untuk Dilengkapi'
+  );
+  const activeBorrowingRequests = requests.filter(
+    (r) => r.status === 'Sedang Dipinjam' || r.status === 'Menunggu Konfirmasi Pengembalian'
+  );
+  const completedRequests = requests.filter((r) => r.status === 'Selesai / Dikembalikan');
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       {/* Workspace Header */}
-      <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200">
+      <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6 min-w-0">
-            <span className="text-base sm:text-lg font-bold tracking-tight text-[#0F294A] whitespace-nowrap shrink-0">
+            <span className="text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0">
               SIPAS DISPERSIP
             </span>
             <nav className="hidden md:flex items-center gap-5 text-xs sm:text-sm font-medium text-slate-600">
@@ -284,8 +299,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   setSection('requests');
                   setCreatingNew(false);
                 }}
-                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A] ${
-                  section === 'requests' ? 'text-[#0F294A] font-semibold underline underline-offset-4' : ''
+                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
+                  section === 'requests' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
                 }`}
               >
                 Permohonan Aset
@@ -293,8 +308,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setSection('assets')}
-                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A] ${
-                  section === 'assets' ? 'text-[#0F294A] font-semibold underline underline-offset-4' : ''
+                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
+                  section === 'assets' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
                 }`}
               >
                 Daftar Aset BMD ({assets.length})
@@ -302,8 +317,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setSection('reports')}
-                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A] ${
-                  section === 'reports' ? 'text-[#0F294A] font-semibold underline underline-offset-4' : ''
+                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
+                  section === 'reports' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
                 }`}
               >
                 Rekap Laporan
@@ -312,8 +327,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setSection('admin')}
-                  className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A] ${
-                    section === 'admin' ? 'text-[#0F294A] font-semibold underline underline-offset-4' : ''
+                  className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
+                    section === 'admin' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
                   }`}
                 >
                   Administrator
@@ -322,7 +337,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenVerifyTte()}
-                className="whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0F294A]"
+                className="whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors"
               >
                 Verifikasi TTE
               </button>
@@ -471,6 +486,32 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       </header>
 
       <LiveDateTimeTicker />
+
+      <RequestsRunningTicker
+        loading={loading}
+        items={requests
+          .filter(
+            (r) =>
+              r.status !== 'Selesai / Dikembalikan' &&
+              r.status !== 'Ditolak' &&
+              r.status !== 'Tidak Dapat Diproses'
+          )
+          .slice(0, 12)
+          .map((r) => ({
+            id: r.id,
+            nomorPermohonan: r.nomorPermohonan,
+            namaAset: r.formulir1.barang.namaSpesifikasiBarang,
+            bidangPemohon: r.ownerBidang,
+            status: r.status,
+            tanggalLabel: formatTanggalSingkat(r.createdAt),
+          }))}
+        onSelectItem={(tickerItem) => {
+          const target = requests.find((r) => r.id === tickerItem.id);
+          if (target) {
+            openRequestInContext(target);
+          }
+        }}
+      />
 
       {/* Demo Mode Banner (only shown if explicitly in demo mode) */}
       {demoMode && (
@@ -853,17 +894,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           </div>
         ) : (
           /* Requests List View */
-          <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <h1 className="text-xl font-bold text-[#0F294A]">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1F3A]">
                   {user.role === 'pemohon'
-                    ? `Daftar Permohonan Aset — ${user.bidang}`
-                    : 'Daftar Seluruh Permohonan Peminjaman Aset'}
+                    ? `Permohonan Aset — ${user.bidang}`
+                    : 'Pengelolaan Permohonan Peminjaman Aset'}
                 </h1>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
                   {user.role === 'pemohon'
-                    ? 'Anda hanya melihat permohonan milik bidang Anda (pembatasan ditegakkan di aturan keamanan Firestore).'
+                    ? 'Menampilkan permohonan resmi milik unit bidang Anda beserta status penyelesaiannya.'
                     : 'Pantau, verifikasi, paraf, dan sahkan berkas permohonan peminjaman fasilitas kantor.'}
                 </p>
               </div>
@@ -872,26 +913,134 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenBlankForms(1)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white hover:bg-slate-100 border border-slate-300 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0B1F3A] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>Cetak Blangko Kosong (1–4)</span>
+                  <span>Cetak Blangko (1–4)</span>
                 </button>
                 {(user.role === 'pemohon' || user.role === 'admin') && (
                   <button
                     type="button"
                     onClick={() => setCreatingNew(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F294A] hover:bg-[#173a66] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Ajukan Permohonan (Formulir 1)</span>
+                    <span>Ajukan Permohonan</span>
                   </button>
                 )}
               </div>
             </div>
 
+            {/* Clean 4-Column Interactive Summary Strip */}
+            <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setStatusFilter(statusFilter === 'Diajukan' ? 'ALL' : 'Diajukan')}
+                className={`p-4 sm:p-5 text-left transition-colors cursor-pointer ${
+                  statusFilter === 'Diajukan' ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                }`}
+              >
+                <p className="text-xs font-medium text-slate-500">Baru Diajukan</p>
+                <p className="text-2xl font-bold text-[#0B1F3A] mt-1 tabular-nums">
+                  {loading ? '—' : newlySubmittedRequests.length}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Menunggu verifikasi awal</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('ALL')}
+                className="p-4 sm:p-5 text-left hover:bg-slate-50/70 transition-colors cursor-pointer"
+              >
+                <p className="text-xs font-medium text-slate-500">Dalam Proses Verifikasi</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                  {loading ? '—' : inProgressRequests.length}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Tahap persetujuan &amp; TTE</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter(statusFilter === 'Sedang Dipinjam' ? 'ALL' : 'Sedang Dipinjam')}
+                className={`p-4 sm:p-5 text-left transition-colors cursor-pointer ${
+                  statusFilter === 'Sedang Dipinjam' ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                }`}
+              >
+                <p className="text-xs font-medium text-slate-500">Sedang Dipinjam</p>
+                <p className="text-2xl font-bold text-blue-700 mt-1 tabular-nums">
+                  {loading ? '—' : activeBorrowingRequests.length}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Aktif di unit peminjam</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setStatusFilter(statusFilter === 'Selesai / Dikembalikan' ? 'ALL' : 'Selesai / Dikembalikan')
+                }
+                className={`p-4 sm:p-5 text-left transition-colors cursor-pointer ${
+                  statusFilter === 'Selesai / Dikembalikan' ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                }`}
+              >
+                <p className="text-xs font-medium text-slate-500">Selesai / Kembali</p>
+                <p className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
+                  {loading ? '—' : completedRequests.length}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Tuntas &amp; terdokumentasi</p>
+              </button>
+            </div>
+
+            {/* Minimalist Newly Submitted Requests Strip (Essential Info Only) */}
+            {!loading && newlySubmittedRequests.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-5 py-3 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <h2 className="text-xs sm:text-sm font-bold text-[#0B1F3A]">
+                    Pengajuan Baru Diajukan ({newlySubmittedRequests.length})
+                  </h2>
+                  <span className="text-[11px] text-slate-500">Menunggu verifikasi awal</span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {newlySubmittedRequests.slice(0, 6).map((r) => (
+                    <div
+                      key={`new_${r.id}`}
+                      className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70 transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs sm:text-sm">
+                        <span className="font-mono text-xs font-semibold text-[#0B1F3A] tabular-nums shrink-0">
+                          {r.nomorPermohonan}
+                        </span>
+                        <span className="text-slate-300" aria-hidden="true">
+                          &middot;
+                        </span>
+                        <span className="font-medium text-slate-900 truncate max-w-xs sm:max-w-md">
+                          {r.formulir1.barang.namaSpesifikasiBarang}
+                        </span>
+                        <span className="text-slate-300 hidden md:inline" aria-hidden="true">
+                          &middot;
+                        </span>
+                        <span className="text-xs text-slate-600">{r.ownerBidang}</span>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                        <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                          {formatTanggalSingkat(r.createdAt)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openRequestInContext(r)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1F3A] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>Buka</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Filter & Search Bar */}
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input

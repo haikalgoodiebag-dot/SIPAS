@@ -298,6 +298,9 @@ export function buildReminderFromRequest(req: LoanRequest): PublicServiceReminde
     melewati1HariKerja: sla.melewati1HariKerja,
     terlambatPengembalian: sla.terlambatPengembalian,
     ringkasanTindakLanjut: target.ringkasan,
+    createdAt: req.createdAt,
+    waktuMulai: req.formulir1.barang.waktuMulai,
+    waktuSelesai: req.formulir1.barang.waktuSelesai,
   };
 }
 
