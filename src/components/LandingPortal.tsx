@@ -13,10 +13,14 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  HelpCircle,
   KeyRound,
   LogIn,
+  MapPin,
+  Menu,
   Printer,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   ALUR_RESMI_TAHAPAN,
@@ -24,6 +28,7 @@ import {
   formatTanggalSingkat,
   OFFICIAL_ROLE_DIRECTORY,
 } from '../constants/officialData';
+import { OFFICIAL_ASSETS_SEED } from '../services/seedData';
 import type { PublicPortalSummary, PublicUserOption } from '../types';
 import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { BanjarmasinCrestSvg } from './OfficialCrest';
@@ -81,6 +86,9 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   const [queueTab, setQueueTab] = useState<'baru' | 'semua'>('baru');
   const [showCredentialsTable, setShowCredentialsTable] = useState<boolean>(false);
   const [copiedCreds, setCopiedCreds] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [assetFilter, setAssetFilter] = useState<'Semua' | 'Ruang & Gedung' | 'Kendaraan' | 'Perangkat & Audio'>('Semua');
+  const [showAllAssets, setShowAllAssets] = useState<boolean>(false);
 
   const loginSectionRef = useRef<HTMLElement | null>(null);
   const accountSelectRef = useRef<HTMLSelectElement | null>(null);
@@ -110,6 +118,24 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   const allActiveItems = summary?.pengingatAktif || [];
   const newlySubmittedItems = allActiveItems.filter((item) => item.status === 'Diajukan');
   const displayedQueueItems = queueTab === 'baru' ? newlySubmittedItems : allActiveItems;
+
+  const borrowedAssetNames = new Set(
+    allActiveItems
+      .filter((item) => item.status === 'Sedang Dipinjam' || item.status === 'Menunggu Konfirmasi Pengembalian')
+      .map((item) => item.namaAset.toLowerCase())
+  );
+
+  const filteredFacilities = OFFICIAL_ASSETS_SEED.filter((asset) => {
+    const kat = asset.kategori.toLowerCase();
+    if (assetFilter === 'Ruang & Gedung') return kat.includes('ruang') || kat.includes('rumah');
+    if (assetFilter === 'Kendaraan') return kat.includes('kendaraan') || kat.includes('operasional');
+    if (assetFilter === 'Perangkat & Audio') {
+      return !kat.includes('ruang') && !kat.includes('rumah') && !kat.includes('kendaraan');
+    }
+    return true;
+  });
+
+  const visibleFacilities = showAllAssets ? filteredFacilities : filteredFacilities.slice(0, 6);
 
   const scrollToLogin = () => {
     loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -218,17 +244,18 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
-      {/* Top Bar Contract: Single row, exactly 3 zones */}
+      {/* Top Bar Contract: Single row, 3 zones + clean mobile menu */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <a
             href="#beranda"
+            onClick={() => setMobileMenuOpen(false)}
             className="text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0"
           >
             SIPAS DISPERSIP
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600">
             <a
               href="#beranda"
               className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
@@ -242,10 +269,22 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
               Pengajuan Baru
             </a>
             <a
+              href="#fasilitas-bmd"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Fasilitas BMD
+            </a>
+            <a
               href="#alur-resmi"
               className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Alur Layanan
+            </a>
+            <a
+              href="#info-layanan"
+              className="hover:text-[#0B1F3A] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Info Layanan
             </a>
             <a
               href="#akses-masuk"
@@ -262,16 +301,86 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
             </button>
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={scrollToLogin}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                scrollToLogin();
+              }}
               className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Masuk Sistem
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Panel */}
+        {mobileMenuOpen && (
+          <nav className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1 text-sm font-medium text-slate-700">
+            <a
+              href="#beranda"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Beranda
+            </a>
+            <a
+              href="#pengajuan-baru"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Pengajuan Baru
+            </a>
+            <a
+              href="#fasilitas-bmd"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Fasilitas BMD
+            </a>
+            <a
+              href="#alur-resmi"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Alur Layanan
+            </a>
+            <a
+              href="#info-layanan"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Jam &amp; Info Layanan
+            </a>
+            <a
+              href="#akses-masuk"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg hover:bg-slate-50 hover:text-[#0B1F3A]"
+            >
+              Masuk Akun
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenVerifyTte();
+              }}
+              className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 text-[#0B1F3A] font-semibold cursor-pointer"
+            >
+              Verifikasi Keaslian TTE
+            </button>
+          </nav>
+        )}
       </header>
 
       <LiveDateTimeTicker />
@@ -560,48 +669,141 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
           </div>
         </section>
 
-        {/* 3. Official 4-Stage Workflow */}
-        <section id="alur-resmi" className="bg-white border-y border-slate-200/90">
+        {/* 3. Public BMD Facilities Showcase */}
+        <section id="fasilitas-bmd" className="bg-white border-y border-slate-200/90">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-            <div className="max-w-2xl mb-8">
-              <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Alur Resmi Peminjaman Aset</h2>
-              <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                Satu nomor permohonan menghubungkan seluruh tahapan formulir hingga pengembalian aset dengan jejak audit
-                permanen.
-              </p>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-8">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Etalase Fasilitas &amp; Aset BMD</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Ringkasan sarana prasarana kantor yang dapat diajukan peminjamannya oleh unit kerja internal.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start lg:self-auto">
+                {(['Semua', 'Ruang & Gedung', 'Kendaraan', 'Perangkat & Audio'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => {
+                      setAssetFilter(tab);
+                      setShowAllAssets(false);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      assetFilter === tab ? 'bg-white text-[#0B1F3A] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200 bg-white">
-              {ALUR_RESMI_TAHAPAN.map((tahap, idx) => (
-                <div key={tahap.nomor} className="p-6 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-mono font-semibold text-[#0B1F3A] tabular-nums">{tahap.nomor}.</span>
-                      <span>{tahap.formulir}</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {visibleFacilities.map((asset) => {
+                const isInUse = borrowedAssetNames.has(asset.nama.toLowerCase());
+                return (
+                  <div
+                    key={asset.nibar}
+                    className="bg-[#F8FAFC]/60 border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-slate-500">{asset.kategori}</span>
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-xs">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${isInUse ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                            aria-hidden="true"
+                          />
+                          <span className={isInUse ? 'text-amber-700' : 'text-emerald-700'}>
+                            {isInUse ? 'Sedang Dipinjam' : 'Siap Diajukan'}
+                          </span>
+                        </span>
+                      </div>
+
+                      <h3 className="text-base font-bold text-[#0B1F3A] mt-2.5 leading-snug">{asset.nama}</h3>
+                      <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{asset.spesifikasi}</p>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 mt-3">{tahap.judul}</h3>
-                    <p className="text-xs text-slate-600 mt-2 leading-relaxed">{tahap.ringkasan}</p>
-                  </div>
 
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-slate-700 truncate">{tahap.pelaku}</span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenBlankForms((idx + 1) as 1 | 2 | 3 | 4)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1F3A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>Blangko</span>
-                    </button>
+                    <div className="pt-3.5 border-t border-slate-200/80 flex items-center justify-between gap-3 text-xs">
+                      <span className="text-slate-600 truncate tabular-nums">
+                        <strong className="text-slate-900">{asset.jumlahTotal} unit</strong> &middot;{' '}
+                        {asset.lokasiPenyimpanan}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handlePrepareAccount('usr_pemohon_layanan', 'Pemohon Bidang')}
+                        className="inline-flex items-center gap-1 font-semibold text-[#0B1F3A] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <span>Ajukan</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
+
+            {filteredFacilities.length > 6 && (
+              <div className="mt-6 text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllAssets((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0B1F3A] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
+                >
+                  {showAllAssets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <span>
+                    {showAllAssets
+                      ? 'Tampilkan Lebih Ringkas'
+                      : `Lihat Seluruh ${filteredFacilities.length} Fasilitas BMD`}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* 4. Focused Workspace Sign-In & Reference Directory */}
-        <section id="akses-masuk" ref={loginSectionRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+        {/* 4. Official 4-Stage Workflow */}
+        <section id="alur-resmi" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+          <div className="max-w-2xl mb-8">
+            <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Alur Resmi Peminjaman Aset</h2>
+            <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+              Satu nomor permohonan menghubungkan seluruh tahapan formulir hingga pengembalian aset dengan jejak audit
+              permanen.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200 bg-white">
+            {ALUR_RESMI_TAHAPAN.map((tahap, idx) => (
+              <div key={tahap.nomor} className="p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-mono font-semibold text-[#0B1F3A] tabular-nums">{tahap.nomor}.</span>
+                    <span>{tahap.formulir}</span>
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 mt-3">{tahap.judul}</h3>
+                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">{tahap.ringkasan}</p>
+                </div>
+
+                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-700 truncate">{tahap.pelaku}</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenBlankForms((idx + 1) as 1 | 2 | 3 | 4)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1F3A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Blangko</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 5. Focused Workspace Sign-In & Reference Directory */}
+        <section id="akses-masuk" ref={loginSectionRef} className="bg-white border-y border-slate-200/90">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* Left Info & Quick Tools */}
             <div className="lg:col-span-5 space-y-6">
@@ -897,6 +1099,80 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
               </table>
             </div>
           )}
+          </div>
+        </section>
+
+        {/* 6. Official Service Hours & Assistance Information */}
+        <section id="info-layanan" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+          <div className="max-w-2xl mb-8">
+            <h2 className="text-2xl font-bold tracking-tight text-[#0B1F3A]">Informasi Layanan &amp; Ketentuan BMD</h2>
+            <p className="text-sm text-slate-600 mt-1.5">
+              Pedoman jam pelayanan, dasar tata kelola peminjaman aset, dan pusat layanan Subbagian Umum &amp;
+              Kepegawaian.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 border border-slate-200 rounded-xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200 bg-white">
+            <div className="p-6 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0B1F3A]">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>Jam Pelayanan Resmi</span>
+              </div>
+              <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed tabular-nums">
+                <p>
+                  <strong className="text-slate-900">Senin &ndash; Kamis:</strong> 08.00 &ndash; 16.00 WITA
+                </p>
+                <p>
+                  <strong className="text-slate-900">Jumat:</strong> 08.00 &ndash; 11.30 WITA
+                </p>
+                <p className="pt-1 text-slate-500">
+                  Target verifikasi hingga penerbitan izin maksimal 1 hari kerja sejak berkas lengkap diterima.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0B1F3A]">
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span>Ketentuan Peminjaman Aset</span>
+              </div>
+              <ul className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                <li>1. Pengajuan wajib melalui Formulir 1 oleh pejabat atau staf unit kerja terkait.</li>
+                <li>2. Serah terima barang dilakukan setelah Surat Izin ber-TTE Kepala Dinas terbit.</li>
+                <li>3. Peminjam bertanggung jawab penuh atas keutuhan dan ketepatan waktu pengembalian.</li>
+              </ul>
+            </div>
+
+            <div className="p-6 space-y-3 flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B1F3A]">
+                  <MapPin className="w-4 h-4 shrink-0" />
+                  <span>Pengelola &amp; Bantuan Teknis</span>
+                </div>
+                <div className="text-xs text-slate-600 leading-relaxed space-y-1">
+                  <p className="font-semibold text-slate-900">Subbagian Umum &amp; Kepegawaian (Pengurus Barang)</p>
+                  <p>Gedung Depo Arsip DISPERSIP, Jl. K.S. Tubun RT.05 RW.01 Banjarmasin 70241.</p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs">
+                <button
+                  type="button"
+                  onClick={() => onOpenBlankForms(1)}
+                  className="font-semibold text-[#0B1F3A] hover:underline underline-offset-4 cursor-pointer"
+                >
+                  Cetak Blangko 1&ndash;4
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenVerifyTte}
+                  className="font-semibold text-[#0B1F3A] hover:underline underline-offset-4 cursor-pointer"
+                >
+                  Verifikasi Surat Izin
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
 

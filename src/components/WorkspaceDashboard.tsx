@@ -28,7 +28,15 @@ import {
   markNotificationRead,
 } from '../services/firestoreService';
 import { seedInitialSipasData, seedSampleAssetsOnly } from '../services/seedData';
-import type { ActivityLogEntry, AppNotification, AssetItem, AuthUser, LoanRequest, UserRole } from '../types';
+import type {
+  ActivityLogEntry,
+  AppNotification,
+  AssetItem,
+  AuthUser,
+  LoanRequest,
+  RequestStatus,
+  UserRole,
+} from '../types';
 import { Formulir1View } from './Formulir1View';
 import { Formulir2View } from './Formulir2View';
 import { Formulir3View } from './Formulir3View';
@@ -49,6 +57,86 @@ interface WorkspaceDashboardProps {
 
 type MainSection = 'requests' | 'assets' | 'reports' | 'admin';
 type FormTab = 'f1' | 'f2' | 'f3' | 'f4' | 'log';
+
+function getCompactStatusDisplay(status: RequestStatus): {
+  label: string;
+  detail: string;
+  dotClass: string;
+  textClass: string;
+} {
+  switch (status) {
+    case 'Diajukan':
+      return {
+        label: 'Baru Diajukan',
+        detail: 'Menunggu verifikasi F2A',
+        dotClass: 'bg-blue-600',
+        textClass: 'text-[#0B1F3A]',
+      };
+    case 'Dikembalikan untuk Dilengkapi':
+      return {
+        label: 'Perlu Dilengkapi',
+        detail: 'Dikembalikan ke pemohon',
+        dotClass: 'bg-amber-500',
+        textClass: 'text-amber-800',
+      };
+    case 'Terverifikasi (Menunggu Persetujuan Kasubbag)':
+      return {
+        label: 'Menunggu Kasubbag',
+        detail: 'Persetujuan Formulir 2B',
+        dotClass: 'bg-indigo-600',
+        textClass: 'text-indigo-900',
+      };
+    case 'Disetujui (Proses Paraf & Pengesahan Surat Izin)':
+      return {
+        label: 'Proses Paraf & TTE',
+        detail: 'Pengesahan Formulir 3',
+        dotClass: 'bg-sky-600',
+        textClass: 'text-sky-900',
+      };
+    case 'Surat Izin Terbit (Siap Serah Terima)':
+      return {
+        label: 'Siap Serah Terima',
+        detail: 'Surat Izin telah terbit',
+        dotClass: 'bg-emerald-600',
+        textClass: 'text-emerald-800',
+      };
+    case 'Sedang Dipinjam':
+      return {
+        label: 'Sedang Dipinjam',
+        detail: 'Aktif di unit peminjam',
+        dotClass: 'bg-blue-700',
+        textClass: 'text-blue-900',
+      };
+    case 'Menunggu Konfirmasi Pengembalian':
+      return {
+        label: 'Konfirmasi Kembali',
+        detail: 'Verifikasi Pengurus Barang',
+        dotClass: 'bg-amber-600',
+        textClass: 'text-amber-900',
+      };
+    case 'Selesai / Dikembalikan':
+      return {
+        label: 'Selesai',
+        detail: 'Aset telah dikembalikan',
+        dotClass: 'bg-emerald-700',
+        textClass: 'text-emerald-900',
+      };
+    case 'Ditolak':
+      return {
+        label: 'Ditolak',
+        detail: 'Tidak disetujui pimpinan',
+        dotClass: 'bg-red-600',
+        textClass: 'text-red-800',
+      };
+    case 'Tidak Dapat Diproses':
+      return {
+        label: 'Tidak Diproses',
+        detail: 'Ditutup pada verifikasi awal',
+        dotClass: 'bg-slate-400',
+        textClass: 'text-slate-600',
+      };
+  }
+}
 
 export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   user,
@@ -1133,7 +1221,20 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                             <div className="text-red-700 font-semibold mt-0.5">Terlambat Kembali</div>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-xs font-semibold text-slate-800">{r.status}</td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {(() => {
+                            const statusMeta = getCompactStatusDisplay(r.status);
+                            return (
+                              <div>
+                                <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
+                                  <span className={statusMeta.textClass}>{statusMeta.label}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">{statusMeta.detail}</div>
+                              </div>
+                            );
+                          })()}
+                        </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-2">
                             <button
