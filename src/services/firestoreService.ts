@@ -158,7 +158,7 @@ export async function signInWithOperationalPassword(
 ): Promise<FirebaseUser> {
   const trimmedId = accountIdentifier.trim();
   if (!trimmedId) {
-    throw new Error('Pilih akun atau masukkan identitas login (username / email) terlebih dahulu.');
+    throw new Error('Masukkan username atau email terlebih dahulu.');
   }
 
   const preset = resolveAuthPreset(trimmedId, availableAccounts);
@@ -169,7 +169,7 @@ export async function signInWithOperationalPassword(
   const isDirectEmail = trimmedId.includes('@');
   if (!preset && !isDirectEmail) {
     throw new Error(
-      `Identitas login "${trimmedId}" tidak ditemukan pada daftar akun operasional. Pilih dari daftar atau periksa kembali username Anda.`
+      `Identitas login "${trimmedId}" tidak dikenali. Periksa kembali username atau email Anda.`
     );
   }
   if (!password) {

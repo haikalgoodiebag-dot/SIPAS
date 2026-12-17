@@ -3,13 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
-  Copy,
-  Download,
   Eye,
   EyeOff,
   Globe,
@@ -27,7 +22,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   OFFICIAL_ROLE_DIRECTORY,
 } from '../constants/officialData';
-import type { PublicPortalSummary, PublicUserOption } from '../types';
+import type { PublicPortalSummary } from '../types';
 import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { BanjarmasinCrestSvg } from './OfficialCrest';
 
@@ -45,22 +40,6 @@ interface LandingPortalProps {
 
 const DEPO_ARSIP_PHOTO = '/assets/aistudio/Depo-Arsip-Depan-00_39a64ea5.jpg';
 
-function buildCredentialsPlainText(accounts: PublicUserOption[]): string {
-  const header = [
-    'DAFTAR USERNAME & KATA SANDI AKUN SIPAS DISPERSIP KOTA BANJARMASIN',
-    '==================================================================',
-    '',
-  ];
-  const lines = accounts.map((acc, idx) => {
-    const authInfo =
-      acc.role === 'admin'
-        ? `Masuk dengan Akun Google (${BOOTSTRAP_ADMIN_EMAIL})`
-        : `Kata Sandi: ${acc.demoPasswordHint || 'Dispersip#2026'}`;
-    return `${idx + 1}. ${acc.roleLabel} — ${acc.nama}\n   Username : ${acc.username}\n   Email    : ${acc.email || '-'}\n   Akses    : ${authInfo}`;
-  });
-  return [...header, ...lines, '', 'Catatan: Pengelola dapat mengubah nama & identitas login melalui Panel Administrator.'].join('\n');
-}
-
 export const LandingPortal: React.FC<LandingPortalProps> = ({
   summary,
   summaryError,
@@ -72,28 +51,18 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
   onOpenBlankForms,
 }) => {
   const [loginMode, setLoginMode] = useState<'internal' | 'eksternal'>('internal');
-  const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [loginIdentifier, setLoginIdentifier] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string>('');
   const [imgFailed, setImgFailed] = useState<boolean>(false);
-  const [preparedNote, setPreparedNote] = useState<string>('');
-  const [showCredentialsTable, setShowCredentialsTable] = useState<boolean>(false);
-  const [copiedCreds, setCopiedCreds] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const loginSectionRef = useRef<HTMLDivElement | null>(null);
-  const accountSelectRef = useRef<HTMLSelectElement | null>(null);
-  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const identifierInputRef = useRef<HTMLInputElement | null>(null);
 
   const accounts = summary?.akunUjiCoba?.length ? summary.akunUjiCoba : OFFICIAL_ROLE_DIRECTORY;
-  const pejabatAccounts = accounts.filter((a) =>
-    ['pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'].includes(a.role)
-  );
-  const bidangAccounts = accounts.filter((a) => a.role === 'pemohon');
-  const adminAccounts = accounts.filter((a) => a.role === 'admin');
 
   const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
   const matchedByIdentifier = normalizedIdentifier
@@ -105,9 +74,10 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
       ) || null
     : null;
 
-  const selectedAccount = accounts.find((a) => a.id === selectedUserId) || matchedByIdentifier;
   const isAdminSelected =
-    selectedAccount?.role === 'admin' || normalizedIdentifier === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    matchedByIdentifier?.role === 'admin' ||
+    normalizedIdentifier === 'admin.sipas' ||
+    normalizedIdentifier === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
   const scrollToLogin = (mode: 'internal' | 'eksternal' = 'internal') => {
     setLoginMode(mode);
@@ -115,7 +85,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (mode === 'internal') {
       setTimeout(() => {
-        accountSelectRef.current?.focus();
+        identifierInputRef.current?.focus();
       }, 320);
     }
   };
@@ -140,10 +110,10 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     e.preventDefault();
     setLoginError('');
 
-    const targetIdentifier = loginIdentifier.trim() || selectedAccount?.id || '';
+    const targetIdentifier = loginIdentifier.trim();
     if (!targetIdentifier && !isAdminSelected) {
-      setLoginError('Pilih akun pengguna atau ketik identitas login (username / email) terlebih dahulu.');
-      accountSelectRef.current?.focus();
+      setLoginError('Masukkan username atau email terlebih dahulu.');
+      identifierInputRef.current?.focus();
       return;
     }
 
@@ -164,50 +134,6 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
       );
     } finally {
       setLoginLoading(false);
-    }
-  };
-
-  const selectAccountFromTable = (acc: PublicUserOption) => {
-    setLoginMode('internal');
-    setSelectedUserId(acc.id);
-    setLoginIdentifier(acc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : acc.username);
-    setLoginError('');
-    if (acc.role === 'admin') {
-      setPassword('');
-      setPreparedNote('Akun Administrator dipilih. Gunakan tombol Masuk dengan Akun Google.');
-    } else {
-      setPassword(acc.demoPasswordHint || '');
-      setPreparedNote(`Akun "${acc.nama}" (${acc.username}) telah disiapkan beserta kata sandinya.`);
-    }
-    loginSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setTimeout(() => {
-      if (acc.role !== 'admin') {
-        passwordInputRef.current?.focus();
-      }
-    }, 300);
-  };
-
-  const handleDownloadCredentials = () => {
-    const content = buildCredentialsPlainText(accounts);
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'daftar-akun-sipas-dispersip.txt';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const handleCopyCredentials = async () => {
-    const content = buildCredentialsPlainText(accounts);
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopiedCreds(true);
-      window.setTimeout(() => setCopiedCreds(false), 2200);
-    } catch {
-      handleDownloadCredentials();
     }
   };
 
@@ -532,12 +458,6 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     </div>
                   ) : (
                     <>
-                      {preparedNote && (
-                        <div className="py-2 px-3 rounded-lg bg-blue-50/80 border border-blue-200 text-xs text-blue-950">
-                          {preparedNote}
-                        </div>
-                      )}
-
                       {summaryError && (
                         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
                           <p className="font-semibold">{summaryError}</p>
@@ -547,114 +467,39 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                               onClick={onRetrySummary}
                               className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-md cursor-pointer"
                             >
-                              Muat Ulang Daftar Akun
+                              Muat Ulang Status Layanan
                             </button>
                           )}
                         </div>
                       )}
 
                       <form onSubmit={handleLoginSubmit} className="space-y-3.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label htmlFor="login-user-select" className="block text-xs font-semibold text-slate-800 mb-1">
-                              Pilih Akun / Bidang
-                            </label>
-                            <select
-                              ref={accountSelectRef}
-                              id="login-user-select"
-                              value={selectedUserId}
-                              onChange={(e) => {
-                                const nextId = e.target.value;
-                                const nextAcc = accounts.find((a) => a.id === nextId);
-                                setSelectedUserId(nextId);
-                                setLoginIdentifier(
-                                  nextAcc ? (nextAcc.role === 'admin' ? BOOTSTRAP_ADMIN_EMAIL : nextAcc.username) : ''
-                                );
-                                setPassword('');
-                                setLoginError('');
-                                setPreparedNote('');
-                              }}
-                              className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
-                            >
-                              <option value="">-- Pilih Akun atau Ketik Manual --</option>
-                              <optgroup label="Pejabat Struktural &amp; Pengelola">
-                                {pejabatAccounts.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.roleLabel} — {u.nama}
-                                  </option>
-                                ))}
-                              </optgroup>
-                              <optgroup label="Pemohon Per Bidang (4 Unit Kerja)">
-                                {bidangAccounts.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.nama !== u.bidang ? `${u.bidang} — ${u.nama}` : u.bidang}
-                                  </option>
-                                ))}
-                              </optgroup>
-                              <optgroup label="Administrator Sistem (Google Auth)">
-                                {adminAccounts.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.roleLabel} — {u.nama}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="login-identifier-input"
-                              className="block text-xs font-semibold text-slate-800 mb-1"
-                            >
-                              Identitas Login (Username / Email)
-                            </label>
-                            <input
-                              id="login-identifier-input"
-                              type="text"
-                              value={loginIdentifier}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const norm = val.trim().toLowerCase();
-                                const found = norm
-                                  ? accounts.find(
-                                      (a) =>
-                                        a.username.toLowerCase() === norm ||
-                                        (a.email || '').toLowerCase() === norm ||
-                                        a.id.toLowerCase() === norm
-                                    )
-                                  : undefined;
-                                setLoginIdentifier(val);
-                                setSelectedUserId(found ? found.id : '');
-                                setLoginError('');
-                                setPreparedNote('');
-                              }}
-                              placeholder="mis. pengurus.barang"
-                              autoComplete="username"
-                              className="w-full px-3 py-2 text-xs sm:text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
-                            />
-                          </div>
+                        <div>
+                          <label
+                            htmlFor="login-identifier-input"
+                            className="block text-xs font-semibold text-slate-800 mb-1"
+                          >
+                            Username / Email Instansi
+                          </label>
+                          <input
+                            ref={identifierInputRef}
+                            id="login-identifier-input"
+                            type="text"
+                            value={loginIdentifier}
+                            onChange={(e) => {
+                              setLoginIdentifier(e.target.value);
+                              setLoginError('');
+                            }}
+                            placeholder="Masukkan username atau email"
+                            autoComplete="username"
+                            className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
+                          />
                         </div>
-
-                        {selectedAccount && (
-                          <div className="py-2 border-y border-slate-100 text-xs flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <span className="font-semibold text-slate-900">{selectedAccount.nama}</span>
-                              <span className="mx-2 text-slate-300" aria-hidden="true">
-                                &middot;
-                              </span>
-                              <span className="text-slate-600">{selectedAccount.roleLabel}</span>
-                            </div>
-                            <span className="font-mono text-[11px] text-[#0B1F3A]">{selectedAccount.username}</span>
-                          </div>
-                        )}
 
                         {isAdminSelected ? (
                           <div className="py-2 border-y border-blue-100 text-xs text-slate-700 space-y-0.5">
                             <p className="font-semibold text-[#0B1F3A]">Autentikasi Khusus Administrator</p>
-                            <p>
-                              Masuk menggunakan Akun Google terverifikasi (
-                              <span className="font-mono font-semibold">{BOOTSTRAP_ADMIN_EMAIL}</span>).
-                            </p>
+                            <p>Masuk menggunakan Akun Google Administrator yang terdaftar.</p>
                           </div>
                         ) : (
                           <div>
@@ -664,7 +509,6 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                             <div className="relative">
                               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                               <input
-                                ref={passwordInputRef}
                                 id="login-password-input"
                                 type={showPassword ? 'text' : 'password'}
                                 value={password}
@@ -672,13 +516,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                                   setPassword(e.target.value);
                                   setLoginError('');
                                 }}
-                                placeholder={
-                                  selectedAccount
-                                    ? `Masukkan kata sandi ${selectedAccount.username}`
-                                    : loginIdentifier.trim()
-                                      ? `Masukkan kata sandi untuk ${loginIdentifier.trim()}`
-                                      : 'Masukkan kata sandi akun operasional'
-                                }
+                                placeholder="Masukkan kata sandi"
                                 autoComplete="current-password"
                                 className="w-full pl-9 pr-10 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]/15 focus:border-[#0B1F3A]"
                               />
@@ -734,85 +572,24 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                         </button>
                       </form>
 
-                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setShowCredentialsTable((prev) => !prev)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          {showCredentialsTable ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          <span>
-                            {showCredentialsTable ? 'Tutup Daftar Akun' : `Lihat Daftar Akun & Sandi (${accounts.length})`}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyCredentials()}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          {copiedCreds ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedCreds ? 'Tersalin' : 'Salin Daftar'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleDownloadCredentials}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Simpan (.txt)</span>
-                        </button>
-                      </div>
+                      {!isAdminSelected && (
+                        <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
+                          <span>Akses Administrator?</span>
+                          <button
+                            type="button"
+                            disabled={loginLoading}
+                            onClick={() => void handleExternalGoogleSignIn()}
+                            className="font-semibold text-[#0B1F3A] hover:underline underline-offset-4 disabled:opacity-60 cursor-pointer"
+                          >
+                            Masuk dengan Akun Google
+                          </button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
               </div>
             </div>
-
-            {/* Collapsible Accounts & Passwords Reference Table (Expands Cleanly Below Hero Grid) */}
-            {showCredentialsTable && (
-              <div id="daftar-peran" className="mt-8 bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
-                <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                  <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 text-xs">
-                      <th className="py-3 px-5 font-semibold">Peran</th>
-                      <th className="py-3 px-5 font-semibold">Nama Pejabat / Unit Bidang</th>
-                      <th className="py-3 px-5 font-semibold">Username</th>
-                      <th className="py-3 px-5 font-semibold">Kata Sandi / Akses</th>
-                      <th className="py-3 px-5 font-semibold text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {accounts.map((acc) => (
-                      <tr key={acc.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-5 font-medium text-slate-900 whitespace-nowrap">{acc.roleLabel}</td>
-                        <td className="py-3 px-5 text-slate-800">
-                          <div className="font-semibold">{acc.nama}</div>
-                          <div className="text-xs text-slate-500">{acc.jabatan}</div>
-                        </td>
-                        <td className="py-3 px-5 font-mono text-xs text-slate-700 whitespace-nowrap">{acc.username}</td>
-                        <td className="py-3 px-5 font-mono text-xs text-slate-700 whitespace-nowrap">
-                          {acc.role === 'admin' ? (
-                            <span className="font-sans font-semibold text-[#0B1F3A]">Masuk dengan Google</span>
-                          ) : (
-                            <span>{acc.demoPasswordHint || 'Dispersip#2026'}</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => selectAccountFromTable(acc)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-slate-100 hover:bg-[#0B1F3A] hover:text-white rounded-md transition-colors cursor-pointer"
-                          >
-                            <span>Siapkan</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
 
             {/* Full-Width 4-Column Service Standards Bar (No Public Request Queue Counts) */}
             <div className="mt-12 bg-slate-50/70 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
