@@ -100,9 +100,6 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     keterangan: request?.formulir1.barang.keterangan || '',
   });
 
-  const [komitmen, setKomitmen] = useState<boolean[]>(
-    request?.formulir1.komitmenDicentang || [false, false, false, false, false, false]
-  );
   const [signature, setSignature] = useState<string>(request?.formulir1.tandaTanganPemohon || '');
 
   const [conflictInfo, setConflictInfo] = useState<{ conflict: boolean; message: string } | null>(null);
@@ -261,10 +258,6 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       return;
     }
 
-    if (!komitmen.every(Boolean)) {
-      setError('Seluruh 6 butir pernyataan komitmen wajib dicentang sebelum mengajukan permohonan.');
-      return;
-    }
     if (!signature) {
       setError('Tanda tangan pemohon di layar wajib dibubuhkan terlebih dahulu.');
       return;
@@ -291,7 +284,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
         waktuSelesai: endDate.toISOString(),
       },
       ...(extPayload ? { eksternal: extPayload } : {}),
-      komitmenDicentang: komitmen,
+      komitmenDicentang: [true, true, true, true, true, true],
       tandaTanganPemohon: signature,
       tanggalPengajuan: request?.formulir1.tanggalPengajuan || new Date().toISOString(),
     };
@@ -349,7 +342,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
             waktuSelesai: barang.waktuSelesai ? new Date(barang.waktuSelesai).toISOString() : '',
           },
           ...(isExternalMode ? { eksternal: buildExternalPayload() } : {}),
-          komitmenDicentang: komitmen,
+          komitmenDicentang: [true, true, true, true, true, true],
           tandaTanganPemohon: signature,
           tanggalPengajuan: new Date().toISOString(),
         },
@@ -983,42 +976,20 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
 
           {/* Section III: 6 Butir Pernyataan Komitmen */}
           <section className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <div className="border-b border-slate-200 pb-1.5">
               <p className="text-xs sm:text-sm font-serif font-semibold text-slate-900">
                 Dengan menandatangani formulir ini, saya menyatakan berkomitmen penuh untuk :
               </p>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setKomitmen([true, true, true, true, true, true])}
-                  className="text-xs font-semibold text-[#0F294A] hover:underline cursor-pointer shrink-0 ml-2"
-                >
-                  Centang Semua 6 Butir
-                </button>
-              )}
             </div>
 
-            <div className="space-y-2.5 bg-slate-50 border border-slate-200 rounded-md p-4">
+            <ol className="space-y-2 bg-slate-50 border border-slate-200 rounded-md p-4">
               {PERNYATAAN_KOMITMEN_F1.map((teks, idx) => (
-                <label key={idx} className="flex items-start gap-3 text-xs sm:text-sm text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={!canEdit}
-                    checked={Boolean(komitmen[idx])}
-                    onChange={(e) => {
-                      const next = [...komitmen];
-                      next[idx] = e.target.checked;
-                      setKomitmen(next);
-                    }}
-                    className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0F294A] focus:ring-[#0F294A]"
-                  />
-                  <span>
-                    <strong className="font-mono mr-1">{idx + 1}.</strong>
-                    {teks}
-                  </span>
-                </label>
+                <li key={idx} className="flex items-start gap-2 text-xs sm:text-sm text-slate-800 leading-relaxed">
+                  <span className="font-mono font-semibold text-slate-900 shrink-0">{idx + 1}.</span>
+                  <span>{teks}</span>
+                </li>
               ))}
-            </div>
+            </ol>
           </section>
 
           <p className="text-xs sm:text-sm font-serif text-slate-900">

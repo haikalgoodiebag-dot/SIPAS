@@ -243,15 +243,12 @@ async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, bl
   doc.setFontSize(10);
   for (let i = 0; i < PERNYATAAN_KOMITMEN_F1.length; i++) {
     const teks = PERNYATAAN_KOMITMEN_F1[i];
-    const textX = f1 ? MARGIN_X + 10.5 : MARGIN_X + 6;
+    const textX = MARGIN_X + 6;
     const wrapped = doc.splitTextToSize(teks, PAGE_W - MARGIN_X - textX) as string[];
     const h = wrapped.length * 4.3 + 1.2;
     y = ensurePageSpace(doc, y, h);
 
     doc.text(`${i + 1}.`, MARGIN_X + 1, y);
-    if (f1) {
-      drawCheckbox(doc, MARGIN_X + 5.8, y - 3.1, 3.2, Boolean(f1.komitmenDicentang[i]));
-    }
     doc.text(wrapped, textX, y);
     y += h;
   }

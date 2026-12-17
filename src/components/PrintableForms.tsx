@@ -203,10 +203,7 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
         <p>Dengan menandatangani formulir ini, saya menyatakan berkomitmen penuh untuk :</p>
         <ol className="list-decimal pl-5 space-y-1 text-[12px]">
           {PERNYATAAN_KOMITMEN_F1.map((teks, idx) => (
-            <li key={idx}>
-              {f1 && <CheckBoxGlyph checked={Boolean(f1.komitmenDicentang[idx])} />}
-              {teks}
-            </li>
+            <li key={idx}>{teks}</li>
           ))}
         </ol>
       </div>

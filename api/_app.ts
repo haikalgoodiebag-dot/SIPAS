@@ -1799,10 +1799,6 @@ app.post('/api/requests', requireAuth, requireRole('pemohon', 'admin'), (req: Au
     res.status(400).json({ error: 'Rincian barang, NIBAR, keperluan, waktu, dan lokasi wajib diisi.' });
     return;
   }
-  if (!Array.isArray(f1.komitmenDicentang) || f1.komitmenDicentang.length !== 6 || !f1.komitmenDicentang.every(Boolean)) {
-    res.status(400).json({ error: 'Seluruh 6 butir pernyataan komitmen wajib dicentang.' });
-    return;
-  }
   if (!isValidImageDataUrl(f1.tandaTanganPemohon)) {
     res.status(400).json({ error: 'Tanda tangan pemohon di layar wajib dibubuhkan dengan format gambar valid.' });
     return;
@@ -1889,10 +1885,6 @@ app.put('/api/requests/:id/formulir1', requireAuth, requireRole('pemohon', 'admi
   const f1 = req.body?.formulir1 as Formulir1Data | undefined;
   if (!f1 || !f1.identitas || !f1.barang) {
     res.status(400).json({ error: 'Data Formulir 1 tidak lengkap.' });
-    return;
-  }
-  if (!Array.isArray(f1.komitmenDicentang) || f1.komitmenDicentang.length !== 6 || !f1.komitmenDicentang.every(Boolean)) {
-    res.status(400).json({ error: 'Seluruh 6 butir pernyataan komitmen wajib dicentang.' });
     return;
   }
   if (!isValidImageDataUrl(f1.tandaTanganPemohon)) {

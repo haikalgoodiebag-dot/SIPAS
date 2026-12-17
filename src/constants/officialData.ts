@@ -45,7 +45,7 @@ export const ALUR_RESMI_TAHAPAN = [
     judul: 'Permohonan Peminjaman',
     pelaku: 'Pemohon Per Bidang',
     ringkasan:
-      'Mengisi identitas lengkap, memilih atau mengetik aset BMD dengan deteksi bentrok jadwal otomatis, mencentang 6 komitmen, dan menandatangani di layar.',
+      'Mengisi identitas lengkap, memilih atau mengetik aset BMD dengan deteksi bentrok jadwal otomatis, dan menandatangani di layar.',
   },
   {
     nomor: '02',
