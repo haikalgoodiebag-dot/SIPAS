@@ -377,9 +377,23 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6 min-w-0">
-            <span className="text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0">
-              SIPAS DISPERSIP
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSection('requests');
+                setCreatingNew(false);
+                setSelectedRequestId(null);
+              }}
+              className="inline-flex items-center shrink-0 rounded-lg overflow-hidden bg-[#0F2342] p-0.5 shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+              aria-label="SIPAS DISPERSIP — Permohonan Aset"
+            >
+              <img
+                src="/assets/aistudio/sipas-dispersip-wordmark-dark-warna_0bfb0304.png"
+                alt="SIPAS DISPERSIP — Sistem Peminjaman Aset Kota Banjarmasin"
+                referrerPolicy="no-referrer"
+                className="h-9 sm:h-10 w-auto object-contain rounded-md"
+              />
+            </button>
             <nav className="hidden md:flex items-center gap-5 text-xs sm:text-sm font-medium text-slate-600">
               <button
                 type="button"
