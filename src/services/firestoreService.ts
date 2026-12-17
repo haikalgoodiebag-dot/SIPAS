@@ -36,6 +36,7 @@ import type {
   AppNotification,
   AssetItem,
   AuthUser,
+  ExternalApplicantInfo,
   Formulir1Data,
   Formulir2AData,
   Formulir2BData,
@@ -52,7 +53,6 @@ import type {
 } from '../types';
 import {
   buildPublicSummaryPayload,
-  buildReminderFromRequest,
   checkScheduleConflictFromLists,
   computeCanonicalTteHash,
   enrichWithSla,
@@ -281,11 +281,11 @@ export async function ensureUserProfile(
       }
     }
 
-    if (isGoogleProvider && profile.role !== 'admin' && !isBootstrapAdmin) {
+    if (isGoogleProvider && profile.role !== 'admin' && profile.role !== 'pemohon_eksternal' && !isBootstrapAdmin) {
       return {
         user: null,
         rejectedReason:
-          'Masuk dengan Akun Google hanya diperuntukkan bagi Administrator Sistem. Gunakan dropdown pilihan unit bidang atau pejabat beserta kata sandi pada panel masuk.',
+          'Akun internal instansi masuk menggunakan pilihan unit bidang/pejabat beserta kata sandi. Masuk dengan Akun Google khusus untuk Pemohon Luar Instansi atau Administrator Sistem.',
       };
     }
     if (isBootstrapAdmin && profile.role === 'admin') {
@@ -357,10 +357,54 @@ export async function ensureUserProfile(
   );
 
   if (!institutionalPreset) {
+    if (!isGoogleProvider || !fbUser.emailVerified) {
+      return {
+        user: null,
+        rejectedReason:
+          'Masuk sebagai Pemohon Luar Instansi wajib menggunakan Akun Google terverifikasi, sedangkan akun internal menggunakan pilihan unit bidang/pejabat dan kata sandi.',
+      };
+    }
+
+    const rawUsername = cleanText((fbUser.email || fbUser.uid).split('@')[0], 80).replace(/[^a-zA-Z0-9._-]/g, '');
+    const rawDisplay = cleanText(fbUser.displayName || rawUsername || 'Pemohon Luar Instansi', 150);
+    const safeUsername = rawUsername.length >= 2 ? rawUsername : 'pemohon_luar';
+    const safeNama = rawDisplay.length >= 2 ? rawDisplay : 'Pemohon Luar Instansi';
+
+    const externalProfile = {
+      uid: fbUser.uid,
+      username: safeUsername,
+      email: cleanText(fbUser.email || '', 180),
+      nama: safeNama,
+      nip: '-',
+      jabatan: 'Perwakilan Lembaga / Masyarakat',
+      bidang: 'Pemohon Luar Instansi / Umum',
+      role: 'pemohon_eksternal' as UserRole,
+      roleLabel: 'Pemohon Luar Instansi',
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await setDoc(doc(db, 'users', fbUser.uid), externalProfile);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, userPath);
+    }
+
     return {
-      user: null,
-      rejectedReason:
-        'Masuk dengan Akun Google hanya diperuntukkan bagi Administrator Sistem (haikalgoodiebag@gmail.com). Silakan masuk menggunakan pilihan akun bidang/pejabat dan kata sandi.',
+      user: {
+        id: fbUser.uid,
+        username: externalProfile.username,
+        email: externalProfile.email,
+        nama: externalProfile.nama,
+        nip: externalProfile.nip,
+        jabatan: externalProfile.jabatan,
+        bidang: externalProfile.bidang,
+        role: 'pemohon_eksternal',
+        trueRole: 'pemohon_eksternal',
+        roleLabel: externalProfile.roleLabel,
+        active: true,
+      },
     };
   }
 
@@ -734,15 +778,19 @@ export async function fetchRequestsForUser(user: AuthUser): Promise<LoanRequest[
     }
 
     const q =
-      actualRole === 'pemohon'
-        ? query(collection(db, 'requests'), where('ownerBidang', '==', user.bidang), limit(100))
-        : query(collection(db, 'requests'), orderBy('createdAt', 'desc'), limit(100));
+      actualRole === 'pemohon_eksternal'
+        ? query(collection(db, 'requests'), where('ownerUid', '==', user.id), limit(100))
+        : actualRole === 'pemohon'
+          ? query(collection(db, 'requests'), where('ownerBidang', '==', user.bidang), limit(100))
+          : query(collection(db, 'requests'), orderBy('createdAt', 'desc'), limit(100));
 
     const snap = await getDocs(q);
     let mapped = snap.docs.map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>));
 
     if (actualRole === 'admin' && user.role === 'pemohon') {
       mapped = mapped.filter((r) => r.ownerBidang === user.bidang);
+    } else if (actualRole === 'admin' && user.role === 'pemohon_eksternal') {
+      mapped = mapped.filter((r) => Boolean(r.formulir1.eksternal?.isExternal) || r.ownerUserId === user.id);
     }
     return mapped.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch (err) {
@@ -757,9 +805,11 @@ export async function fetchNotificationsForUser(user: AuthUser): Promise<AppNoti
     const q =
       actualRole === 'admin' && user.role === 'admin'
         ? query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(50))
-        : user.role === 'pemohon'
-          ? query(collection(db, 'notifications'), where('recipientKey', '==', `bidang:${user.bidang}`), limit(50))
-          : query(collection(db, 'notifications'), where('recipientKey', '==', `role:${user.role}`), limit(50));
+        : user.role === 'pemohon_eksternal'
+          ? query(collection(db, 'notifications'), where('recipientKey', '==', `uid:${user.id}`), limit(50))
+          : user.role === 'pemohon'
+            ? query(collection(db, 'notifications'), where('recipientKey', '==', `bidang:${user.bidang}`), limit(50))
+            : query(collection(db, 'notifications'), where('recipientKey', '==', `role:${user.role}`), limit(50));
 
     const snap = await getDocs(q);
     return snap.docs
@@ -817,7 +867,7 @@ async function syncPublicSummaryAfterChange(user: AuthUser, mutatedRequest?: Loa
         ? { akunPublik: current.akunPublik }
         : {};
 
-    if (actualRole !== 'pemohon') {
+    if (actualRole !== 'pemohon' && actualRole !== 'pemohon_eksternal') {
       const snap = await getDocs(query(collection(db, 'requests'), orderBy('createdAt', 'desc'), limit(100)));
       const all = snap.docs.map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>));
       const payload = buildPublicSummaryPayload(all);
@@ -825,30 +875,23 @@ async function syncPublicSummaryAfterChange(user: AuthUser, mutatedRequest?: Loa
       return;
     }
 
-    const existingList = Array.isArray(current?.pengingatAktif)
-      ? (current!.pengingatAktif as PublicServiceReminder[])
-      : [];
-
-    let nextList = existingList.filter((item) => item.requestId !== deletedId && item.requestId !== mutatedRequest?.id);
     const terminal: RequestStatus[] = ['Ditolak', 'Tidak Dapat Diproses', 'Selesai / Dikembalikan'];
-    if (mutatedRequest && !terminal.includes(mutatedRequest.status)) {
-      nextList = [buildReminderFromRequest(mutatedRequest), ...nextList].slice(0, 30);
-    }
-
-    const antrean = nextList.filter((r) => r.status !== 'Sedang Dipinjam').length;
-    const melewati = nextList.filter((r) => r.melewati1HariKerja).length;
-    const terlambat = nextList.filter((r) => r.terlambatPengembalian).length;
+    const currentAntrean = Math.max(0, Number(current?.antreanTindakLanjut || 0));
+    const nextAntrean =
+      mutatedRequest && !deletedId && !terminal.includes(mutatedRequest.status)
+        ? Math.max(1, currentAntrean)
+        : currentAntrean;
 
     await setDoc(portalRef, {
       standarLayananLabel: 'Maks. 1 Hari Kerja',
-      antreanTindakLanjut: antrean,
-      melewati1HariKerja: melewati,
-      keterlambatanPengembalian: terlambat,
-      totalPermohonanAktif: nextList.length,
+      antreanTindakLanjut: nextAntrean,
+      melewati1HariKerja: Math.max(0, Number(current?.melewati1HariKerja || 0)),
+      keterlambatanPengembalian: Math.max(0, Number(current?.keterlambatanPengembalian || 0)),
+      totalPermohonanAktif: Math.max(nextAntrean, Number(current?.totalPermohonanAktif || 0)),
       suratIzinTerbit: Number.isFinite(Number(current?.suratIzinTerbit || 0))
         ? Math.max(0, Number(current?.suratIzinTerbit || 0))
         : 0,
-      pengingatAktif: nextList,
+      pengingatAktif: [],
       ...preservedAccounts,
       updatedAt: serverTimestamp(),
     });
@@ -887,8 +930,14 @@ async function appendAuditAndNotify(params: {
 
     for (const n of params.notify || []) {
       const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+      const recipientKey =
+        n.targetRole === 'pemohon_eksternal'
+          ? `uid:${n.targetUserId || ''}`
+          : n.targetRole === 'pemohon'
+            ? `bidang:${n.targetBidang}`
+            : `role:${n.targetRole}`;
       batch.set(doc(db, 'notifications', notifId), {
-        recipientKey: n.targetRole === 'pemohon' ? `bidang:${n.targetBidang}` : `role:${n.targetRole}`,
+        recipientKey,
         targetUserId: n.targetUserId || '',
         targetRole: n.targetRole,
         targetBidang: cleanText(n.targetBidang, 200),
@@ -909,19 +958,37 @@ async function appendAuditAndNotify(params: {
 
 function sanitizeFormulir1Payload(f1: Formulir1Data, fallbackBidang: string): Formulir1Data {
   const assetIdClean = cleanText(f1.barang.assetId, 64);
+  const extClean: ExternalApplicantInfo | undefined = f1.eksternal?.isExternal
+    ? {
+        isExternal: true,
+        namaLembaga: cleanText(f1.eksternal.namaLembaga, 200),
+        alamatLembaga: cleanText(f1.eksternal.alamatLembaga, 300),
+        nomorSuratPermohonan: cleanText(f1.eksternal.nomorSuratPermohonan, 100) || '-',
+        perihalSurat: cleanText(f1.eksternal.perihalSurat, 250),
+        jumlahPeserta: cleanText(f1.eksternal.jumlahPeserta, 150) || '-',
+        rundownRingkas: cleanText(f1.eksternal.rundownRingkas, 1200) || '-',
+        lampiranKeterangan: cleanText(f1.eksternal.lampiranKeterangan, 300) || '-',
+      }
+    : undefined;
+
+  const unitKerja = cleanText(f1.identitas.unitKerja, 200) || extClean?.namaLembaga || fallbackBidang;
+  const nip = cleanText(f1.identitas.nip, 50) || (extClean ? '-' : '');
+  const namaAtasanLangsung =
+    cleanText(f1.identitas.namaAtasanLangsung, 150) || (extClean ? extClean.namaLembaga : '');
+
   return {
     identitas: {
       nama: cleanText(f1.identitas.nama, 150),
-      nip: cleanText(f1.identitas.nip, 50),
+      nip,
       jabatan: cleanText(f1.identitas.jabatan, 150),
-      unitKerja: cleanText(f1.identitas.unitKerja, 200) || fallbackBidang,
+      unitKerja,
       nomorWa: cleanText(f1.identitas.nomorWa, 40),
-      namaAtasanLangsung: cleanText(f1.identitas.namaAtasanLangsung, 150),
+      namaAtasanLangsung,
     },
     barang: {
       ...(assetIdClean ? { assetId: assetIdClean } : {}),
       namaSpesifikasiBarang: cleanText(f1.barang.namaSpesifikasiBarang, 300),
-      nibarEbmd: cleanText(f1.barang.nibarEbmd, 80),
+      nibarEbmd: cleanText(f1.barang.nibarEbmd, 80) || (extClean ? '-' : ''),
       jumlahUnit: Math.max(1, Math.min(50, Number(f1.barang.jumlahUnit || 1))),
       kondisi: cleanText(f1.barang.kondisi, 80) || 'Baik',
       keperluan: cleanText(f1.barang.keperluan, 500),
@@ -930,6 +997,7 @@ function sanitizeFormulir1Payload(f1: Formulir1Data, fallbackBidang: string): Fo
       lokasiPenggunaan: cleanText(f1.barang.lokasiPenggunaan, 200),
       keterangan: cleanText(f1.barang.keterangan, 500),
     },
+    ...(extClean ? { eksternal: extClean } : {}),
     komitmenDicentang: [true, true, true, true, true, true],
     tandaTanganPemohon: f1.tandaTanganPemohon,
     tanggalPengajuan: cleanText(f1.tanggalPengajuan, 64) || new Date().toISOString(),
@@ -938,12 +1006,23 @@ function sanitizeFormulir1Payload(f1: Formulir1Data, fallbackBidang: string): Fo
 
 function assertValidFormulir1Fields(f1: Formulir1Data): void {
   if (!f1.identitas.nama) throw new Error('Nama lengkap pemohon wajib diisi.');
-  if (!f1.identitas.nip) throw new Error('NIP pemohon wajib diisi (isi "-" jika non-ASN).');
+  if (!f1.identitas.nip) throw new Error('NIP / Nomor Identitas pemohon wajib diisi (isi "-" jika non-ASN).');
   if (!f1.identitas.jabatan) throw new Error('Jabatan pemohon wajib diisi.');
-  if (!f1.identitas.unitKerja) throw new Error('Unit kerja / bidang pemohon wajib diisi.');
+  if (!f1.identitas.unitKerja) throw new Error('Unit kerja / lembaga pemohon wajib diisi.');
   if (!f1.identitas.nomorWa) throw new Error('Nomor WA pemohon wajib diisi.');
-  if (!f1.identitas.namaAtasanLangsung) throw new Error('Nama atasan langsung wajib diisi.');
-  if (!f1.barang.namaSpesifikasiBarang) throw new Error('Nama dan spesifikasi barang wajib diisi.');
+  if (!f1.identitas.namaAtasanLangsung) throw new Error('Nama atasan / pimpinan lembaga wajib diisi.');
+  if (f1.eksternal?.isExternal) {
+    if (!f1.eksternal.namaLembaga || f1.eksternal.namaLembaga.length < 2) {
+      throw new Error('Nama lembaga / komunitas / instansi asal wajib diisi.');
+    }
+    if (!f1.eksternal.alamatLembaga || f1.eksternal.alamatLembaga.length < 2) {
+      throw new Error('Alamat lembaga / pemohon eksternal wajib diisi.');
+    }
+    if (!f1.eksternal.perihalSurat || f1.eksternal.perihalSurat.length < 2) {
+      throw new Error('Perihal surat permohonan wajib diisi.');
+    }
+  }
+  if (!f1.barang.namaSpesifikasiBarang) throw new Error('Nama dan spesifikasi barang/tempat wajib diisi.');
   if (!f1.barang.nibarEbmd) throw new Error('NIBAR e-BMD wajib diisi (isi "-" jika tidak tersedia).');
   if (!f1.barang.keperluan) throw new Error('Keperluan peminjaman wajib diisi.');
   if (!f1.barang.lokasiPenggunaan) throw new Error('Lokasi penggunaan fasilitas wajib diisi.');
@@ -978,9 +1057,15 @@ export async function createLoanRequest(
 
   const now = new Date();
   const seq = currentRequests.length + 1;
-  const nomorPermohonan = `${String(seq).padStart(3, '0')}/PINJAM/${toRomanMonth(now.getMonth() + 1)}/${now.getFullYear()}`;
+  const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 3).toUpperCase();
+  const nomorPermohonan = `${String(seq).padStart(3, '0')}-${suffix}/PINJAM/${toRomanMonth(now.getMonth() + 1)}/${now.getFullYear()}`;
   const reqId = `req_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
-  const ownerBidang = user.role === 'pemohon' ? user.bidang : f1.identitas.unitKerja;
+  const ownerBidang =
+    f1.eksternal?.isExternal
+      ? f1.eksternal.namaLembaga
+      : user.role === 'pemohon'
+        ? user.bidang
+        : f1.identitas.unitKerja;
   const nowIso = now.toISOString();
 
   const docData = {
@@ -1014,14 +1099,16 @@ export async function createLoanRequest(
   await appendAuditAndNotify({
     requestId: reqId,
     user,
-    action: 'Pengajuan Formulir 1',
-    detail: `Permohonan ${nomorPermohonan} untuk "${f1.barang.namaSpesifikasiBarang}" (${f1.barang.jumlahUnit} unit) diajukan.`,
+    action: f1.eksternal?.isExternal ? 'Pengajuan Formulir 1 (Luar Instansi)' : 'Pengajuan Formulir 1',
+    detail: `Permohonan ${nomorPermohonan} untuk "${f1.barang.namaSpesifikasiBarang}" (${f1.barang.jumlahUnit} unit) diajukan oleh ${ownerBidang}.`,
     notify: [
       {
         targetRole: 'pengurus_barang',
         targetBidang: 'Subbagian Umum dan Kepegawaian',
         nomorPermohonan,
-        title: 'Permohonan Peminjaman Baru (Formulir 1)',
+        title: f1.eksternal?.isExternal
+          ? 'Permohonan Baru dari Luar Instansi (Formulir 1)'
+          : 'Permohonan Peminjaman Baru (Formulir 1)',
         message: `${ownerBidang} mengajukan ${nomorPermohonan} (${f1.barang.namaSpesifikasiBarang}). Harap verifikasi Formulir 2A dalam <= 1 hari kerja.`,
         severity: 'info',
       },
@@ -1170,7 +1257,7 @@ export async function submitFormulir2A(
           ]
         : [
             {
-              targetRole: 'pemohon',
+              targetRole: (existingReq.formulir1.eksternal?.isExternal ? 'pemohon_eksternal' : 'pemohon') as UserRole,
               targetBidang: existingReq.ownerBidang,
               targetUserId: existingReq.ownerUserId,
               nomorPermohonan: existingReq.nomorPermohonan,
@@ -1244,7 +1331,7 @@ export async function submitFormulir2B(
     notify: rejected
       ? [
           {
-            targetRole: 'pemohon',
+            targetRole: (existingReq.formulir1.eksternal?.isExternal ? 'pemohon_eksternal' : 'pemohon') as UserRole,
             targetBidang: existingReq.ownerBidang,
             targetUserId: existingReq.ownerUserId,
             nomorPermohonan: existingReq.nomorPermohonan,
@@ -1471,7 +1558,7 @@ export async function submitFormulir3Pengesahan(
         severity: 'info',
       },
       {
-        targetRole: 'pemohon',
+        targetRole: (existingReq.formulir1.eksternal?.isExternal ? 'pemohon_eksternal' : 'pemohon') as UserRole,
         targetBidang: existingReq.ownerBidang,
         targetUserId: existingReq.ownerUserId,
         nomorPermohonan: existingReq.nomorPermohonan,
@@ -1540,7 +1627,7 @@ export async function submitFormulir4A(
     detail: `Aset diserahkan kepada ${f4a.namaPenerima} disertai foto kondisi awal dan tanda tangan kedua pihak.`,
     notify: [
       {
-        targetRole: 'pemohon',
+        targetRole: (existingReq.formulir1.eksternal?.isExternal ? 'pemohon_eksternal' : 'pemohon') as UserRole,
         targetBidang: existingReq.ownerBidang,
         targetUserId: existingReq.ownerUserId,
         nomorPermohonan: existingReq.nomorPermohonan,
@@ -1654,7 +1741,7 @@ export async function submitFormulir4B(
 
   const notifyList: NonNullable<Parameters<typeof appendAuditAndNotify>[0]['notify']> = [
     {
-      targetRole: 'pemohon',
+      targetRole: (existingReq.formulir1.eksternal?.isExternal ? 'pemohon_eksternal' : 'pemohon') as UserRole,
       targetBidang: existingReq.ownerBidang,
       targetUserId: existingReq.ownerUserId,
       nomorPermohonan: existingReq.nomorPermohonan,
@@ -1748,9 +1835,7 @@ async function syncPublicAccountDirectory(allUsers: PublicUserOption[]): Promise
         keterlambatanPengembalian: Math.max(0, Number(current.keterlambatanPengembalian || 0)),
         totalPermohonanAktif: Math.max(0, Number(current.totalPermohonanAktif || 0)),
         suratIzinTerbit: Math.max(0, Number(current.suratIzinTerbit || 0)),
-        pengingatAktif: Array.isArray(current.pengingatAktif)
-          ? (current.pengingatAktif as PublicServiceReminder[]).slice(0, 30)
-          : [],
+        pengingatAktif: [],
         akunPublik,
         updatedAt: serverTimestamp(),
       });

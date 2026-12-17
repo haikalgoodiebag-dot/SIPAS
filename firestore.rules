@@ -131,7 +131,7 @@ service cloud.firestore {
         isValidStr(data.nip, 50) &&
         isValidStr(data.jabatan, 150) &&
         isValidNonEmptyStr(data.bidang, 2, 200) &&
-        data.role in ['admin', 'pemohon', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
+        data.role in ['admin', 'pemohon', 'pemohon_eksternal', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
         isValidNonEmptyStr(data.roleLabel, 2, 100) &&
         data.active is bool &&
         data.createdAt is timestamp &&
@@ -161,10 +161,31 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidExternalApplicantInfo(ext) {
+      return ext is map &&
+        ext.keys().hasAll([
+          'isExternal', 'namaLembaga', 'alamatLembaga', 'nomorSuratPermohonan',
+          'perihalSurat', 'jumlahPeserta', 'rundownRingkas', 'lampiranKeterangan'
+        ]) &&
+        ext.keys().hasOnly([
+          'isExternal', 'namaLembaga', 'alamatLembaga', 'nomorSuratPermohonan',
+          'perihalSurat', 'jumlahPeserta', 'rundownRingkas', 'lampiranKeterangan'
+        ]) &&
+        ext.isExternal == true &&
+        isValidNonEmptyStr(ext.namaLembaga, 2, 200) &&
+        isValidNonEmptyStr(ext.alamatLembaga, 2, 300) &&
+        isValidStr(ext.nomorSuratPermohonan, 100) &&
+        isValidNonEmptyStr(ext.perihalSurat, 2, 250) &&
+        isValidStr(ext.jumlahPeserta, 150) &&
+        isValidStr(ext.rundownRingkas, 1200) &&
+        isValidStr(ext.lampiranKeterangan, 300);
+    }
+
     function isValidFormulir1(f1) {
       return f1 is map &&
         f1.keys().hasAll(['identitas', 'barang', 'komitmenDicentang', 'tandaTanganPemohon', 'tanggalPengajuan']) &&
-        f1.keys().hasOnly(['identitas', 'barang', 'komitmenDicentang', 'tandaTanganPemohon', 'tanggalPengajuan']) &&
+        f1.keys().hasOnly(['identitas', 'barang', 'eksternal', 'komitmenDicentang', 'tandaTanganPemohon', 'tanggalPengajuan']) &&
+        (!('eksternal' in f1) || isValidExternalApplicantInfo(f1.eksternal)) &&
         f1.identitas is map &&
         f1.identitas.keys().hasAll(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
         f1.identitas.keys().hasOnly(['nama', 'nip', 'jabatan', 'unitKerja', 'nomorWa', 'namaAtasanLangsung']) &&
@@ -405,7 +426,7 @@ service cloud.firestore {
         ]) &&
         isValidNonEmptyStr(data.recipientKey, 4, 220) &&
         isValidStr(data.targetUserId, 128) &&
-        data.targetRole in ['admin', 'pemohon', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
+        data.targetRole in ['admin', 'pemohon', 'pemohon_eksternal', 'pengurus_barang', 'kasubbag_umpeg', 'sekretaris', 'kepala_dinas'] &&
         isValidStr(data.targetBidang, 200) &&
         isValidId(data.requestId) &&
         isValidNonEmptyStr(data.nomorPermohonan, 3, 64) &&
@@ -520,7 +541,14 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().active == true &&
             incoming().email == request.auth.token.email &&
-            isInstitutionalAccount(request.auth.token.email, incoming().role, incoming().roleLabel)
+            (
+              isInstitutionalAccount(request.auth.token.email, incoming().role, incoming().roleLabel) ||
+              (
+                emailVerified() &&
+                incoming().role == 'pemohon_eksternal' &&
+                incoming().roleLabel == 'Pemohon Luar Instansi'
+              )
+            )
           )
         );
       allow update: if isSignedIn() &&
@@ -585,7 +613,10 @@ service cloud.firestore {
       function canReadThisRequest(reqData) {
         return isAdmin() ||
           isStaffReviewer() ||
-          (isActiveUser() && (reqData.ownerUid == request.auth.uid || reqData.ownerBidang == currentUserBidang()));
+          (isActiveUser() && (
+            reqData.ownerUid == request.auth.uid ||
+            (currentUserRole() == 'pemohon' && reqData.ownerBidang == currentUserBidang())
+          ));
       }
 
       function isNotTerminal() {
@@ -593,8 +624,8 @@ service cloud.firestore {
       }
 
       function isPemohonUser(u) {
-        return u.role == 'pemohon' &&
-          (existing().ownerUid == request.auth.uid || existing().ownerBidang == u.bidang);
+        return (u.role == 'pemohon' && (existing().ownerUid == request.auth.uid || existing().ownerBidang == u.bidang)) ||
+          (u.role == 'pemohon_eksternal' && existing().ownerUid == request.auth.uid);
       }
 
       function canWorkflowUpdate(u) {
@@ -752,7 +783,7 @@ service cloud.firestore {
         isAdmin() ||
         isStaffReviewer() ||
         resource.data.ownerUid == request.auth.uid ||
-        resource.data.ownerBidang == currentUserBidang()
+        (currentUserRole() == 'pemohon' && resource.data.ownerBidang == currentUserBidang())
       );
 
       allow create: if isSignedIn() &&
@@ -762,7 +793,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isActiveUser() &&
         (
-          (isUserRole('pemohon') && isValidLoanRequestCreate(incoming())) ||
+          ((isUserRole('pemohon') || isUserRole('pemohon_eksternal')) && isValidLoanRequestCreate(incoming())) ||
           (isAdmin() && isValidLoanRequestBase(incoming()) && isValidFormulir1(incoming().formulir1))
         );
 
@@ -808,7 +839,8 @@ service cloud.firestore {
           (
             isActiveUser() && (
               (currentUserRole() == 'pemohon' && n.recipientKey == ('bidang:' + currentUserBidang())) ||
-              (currentUserRole() != 'pemohon' && n.recipientKey == ('role:' + currentUserRole()))
+              (currentUserRole() == 'pemohon_eksternal' && n.recipientKey == ('uid:' + request.auth.uid)) ||
+              (!(currentUserRole() in ['pemohon', 'pemohon_eksternal']) && n.recipientKey == ('role:' + currentUserRole()))
             )
           );
       }
@@ -818,7 +850,8 @@ service cloud.firestore {
         isAdmin() ||
         resource.data.targetUserId == request.auth.uid ||
         (currentUserRole() == 'pemohon' && resource.data.recipientKey == ('bidang:' + currentUserBidang())) ||
-        (currentUserRole() != 'pemohon' && resource.data.recipientKey == ('role:' + currentUserRole()))
+        (currentUserRole() == 'pemohon_eksternal' && resource.data.recipientKey == ('uid:' + request.auth.uid)) ||
+        (!(currentUserRole() in ['pemohon', 'pemohon_eksternal']) && resource.data.recipientKey == ('role:' + currentUserRole()))
       );
       allow create: if isSignedIn() &&
         isActiveUser() &&

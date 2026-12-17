@@ -25,6 +25,19 @@ function resolvePresetUser(
     if (byBidang) return byBidang;
     return directory.find((u) => u.role === 'pemohon') || null;
   }
+  if (role === 'pemohon_eksternal') {
+    return {
+      id: 'sim_pemohon_eksternal',
+      username: 'pemohon.luar',
+      nama: 'Perwakilan Lembaga / Komunitas (Simulasi)',
+      nip: '-',
+      jabatan: 'Ketua / Penanggung Jawab Kegiatan',
+      bidang: 'Pemohon Luar Instansi / Umum',
+      role: 'pemohon_eksternal' as const,
+      roleLabel: ROLE_LABELS.pemohon_eksternal,
+      active: true,
+    };
+  }
   return directory.find((u) => u.role === role) || null;
 }
 
@@ -89,7 +102,7 @@ export default function App() {
           setBaseUser(null);
           setAuthError(
             res.rejectedReason ||
-              'Akun tidak memiliki akses yang sah. Gunakan pilihan akun dan kata sandi, atau Akun Google khusus Administrator.'
+              'Akun tidak memiliki akses yang sah. Gunakan pilihan akun dan kata sandi, atau Akun Google bagi Pemohon Luar Instansi / Administrator.'
           );
           return;
         }
@@ -153,7 +166,7 @@ export default function App() {
     }
   }, [loadSummary]);
 
-  const handleGoogleAdminSignIn = async () => {
+  const handleGoogleSignIn = async () => {
     setAuthError('');
     await signInWithGooglePopup();
   };
@@ -213,7 +226,7 @@ export default function App() {
             summaryError={summaryError}
             onRetrySummary={() => void loadSummary()}
             onPasswordSignIn={handlePasswordSignIn}
-            onGoogleAdminSignIn={handleGoogleAdminSignIn}
+            onGoogleSignIn={handleGoogleSignIn}
             authError={authError}
             onOpenVerifyTte={() => handleOpenVerifyTte()}
             onOpenBlankForms={handleOpenBlankForms}

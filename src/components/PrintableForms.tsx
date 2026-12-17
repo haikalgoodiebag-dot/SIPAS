@@ -29,6 +29,7 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
   blank = false,
 }) => {
   const f1 = !blank ? request?.formulir1 : undefined;
+  const ext = f1?.eksternal?.isExternal ? f1.eksternal : undefined;
   const nomor = !blank && request?.nomorPermohonan ? request.nomorPermohonan : SHORT_DOTS;
   const tgl = f1?.tanggalPengajuan
     ? formatTanggalIndonesia(f1.tanggalPengajuan, false)
@@ -47,6 +48,11 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
         <p>
           Nomor : <span className={f1 ? 'font-mono font-semibold' : ''}>{nomor}</span>
         </p>
+        {ext && (
+          <p className="text-[11px] font-sans font-semibold uppercase tracking-wide text-slate-700">
+            Pemohon Luar Instansi / Kolaborasi Publik
+          </p>
+        )}
       </div>
 
       <div className="pt-1 space-y-0.5">
@@ -68,7 +74,7 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
               <td className="py-0.5">{f1?.identitas.nama || DOTS}</td>
             </tr>
             <tr>
-              <td className="pl-4 py-0.5 align-top">b. NIP</td>
+              <td className="pl-4 py-0.5 align-top">{ext ? 'b. NIK / No. Identitas' : 'b. NIP'}</td>
               <td className="py-0.5 align-top">:</td>
               <td className="py-0.5 font-mono text-[12px]">{f1?.identitas.nip || DOTS}</td>
             </tr>
@@ -78,7 +84,7 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
               <td className="py-0.5">{f1?.identitas.jabatan || DOTS}</td>
             </tr>
             <tr>
-              <td className="pl-4 py-0.5 align-top">d. Unit Kerja</td>
+              <td className="pl-4 py-0.5 align-top">{ext ? 'd. Lembaga / Instansi' : 'd. Unit Kerja'}</td>
               <td className="py-0.5 align-top">:</td>
               <td className="py-0.5">{f1?.identitas.unitKerja || DOTS}</td>
             </tr>
@@ -88,13 +94,62 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
               <td className="py-0.5 font-mono text-[12px]">{f1?.identitas.nomorWa || DOTS}</td>
             </tr>
             <tr>
-              <td className="pl-4 py-0.5 align-top">f. Nama Atasan Langsung</td>
+              <td className="pl-4 py-0.5 align-top">
+                {ext ? 'f. Pimpinan Lembaga' : 'f. Nama Atasan Langsung'}
+              </td>
               <td className="py-0.5 align-top">:</td>
               <td className="py-0.5">{f1?.identitas.namaAtasanLangsung || DOTS}</td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      {ext && (
+        <div className="space-y-1.5 border border-black/70 p-2.5">
+          <p className="font-semibold">Rincian Lembaga &amp; Surat Permohonan (Luar Instansi):</p>
+          <table className="w-full border-collapse text-[12px]">
+            <tbody>
+              <tr>
+                <td className="w-48 pl-2 py-0.5 align-top">Nama Lembaga / Komunitas</td>
+                <td className="w-4 py-0.5 align-top">:</td>
+                <td className="py-0.5 font-semibold">{ext.namaLembaga}</td>
+              </tr>
+              <tr>
+                <td className="pl-2 py-0.5 align-top">Alamat / Kontak</td>
+                <td className="py-0.5 align-top">:</td>
+                <td className="py-0.5">{ext.alamatLembaga}</td>
+              </tr>
+              <tr>
+                <td className="pl-2 py-0.5 align-top">Nomor Surat Resmi</td>
+                <td className="py-0.5 align-top">:</td>
+                <td className="py-0.5 font-mono">{ext.nomorSuratPermohonan || '-'}</td>
+              </tr>
+              <tr>
+                <td className="pl-2 py-0.5 align-top">Perihal Surat</td>
+                <td className="py-0.5 align-top">:</td>
+                <td className="py-0.5">{ext.perihalSurat}</td>
+              </tr>
+              <tr>
+                <td className="pl-2 py-0.5 align-top">Jumlah &amp; Unsur Peserta</td>
+                <td className="py-0.5 align-top">:</td>
+                <td className="py-0.5">{ext.jumlahPeserta || '-'}</td>
+              </tr>
+              <tr>
+                <td className="pl-2 py-0.5 align-top">Lampiran Berkas</td>
+                <td className="py-0.5 align-top">:</td>
+                <td className="py-0.5">{ext.lampiranKeterangan || '-'}</td>
+              </tr>
+              {ext.rundownRingkas && ext.rundownRingkas !== '-' && (
+                <tr>
+                  <td className="pl-2 py-0.5 align-top">Ringkasan Rundown</td>
+                  <td className="py-0.5 align-top">:</td>
+                  <td className="py-0.5 whitespace-pre-line">{ext.rundownRingkas}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <p>Mengajukan permohonan penggunaan/ peminjaman fasilitas kantor dengan rincian sebagai berikut :</p>
@@ -163,7 +218,7 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
       <div className="flex justify-end pt-3 print-break-inside-avoid">
         <div className="w-64 text-center space-y-1">
           <p>Banjarmasin, {tgl}</p>
-          <p>Pemohon</p>
+          <p>{ext ? `Pemohon (${ext.namaLembaga})` : 'Pemohon'}</p>
           <div className="h-20 flex items-center justify-center">
             {f1?.tandaTanganPemohon ? (
               <img
@@ -177,7 +232,9 @@ export const PrintableFormulir1: React.FC<{ request?: LoanRequest | null; blank?
           <p className="font-semibold">
             {f1?.identitas.nama ? `(${f1.identitas.nama})` : '(nama lengkap)'}
           </p>
-          {f1?.identitas.nip && <p className="text-[11px] font-mono">NIP {f1.identitas.nip}</p>}
+          {f1?.identitas.nip && f1.identitas.nip !== '-' && (
+            <p className="text-[11px] font-mono">NIP {f1.identitas.nip}</p>
+          )}
         </div>
       </div>
     </div>
@@ -388,7 +445,9 @@ export const PrintableFormulir3: React.FC<{ request?: LoanRequest | null; blank?
             <td className="py-0.5">{f1?.identitas.nama || DOTS}</td>
           </tr>
           <tr>
-            <td className="pl-4 py-0.5 align-top">b. NIP</td>
+            <td className="pl-4 py-0.5 align-top">
+              {f1?.eksternal?.isExternal ? 'b. NIK / No. Identitas' : 'b. NIP'}
+            </td>
             <td className="py-0.5 align-top">:</td>
             <td className="py-0.5 font-mono text-[11.5px]">{f1?.identitas.nip || DOTS}</td>
           </tr>
@@ -398,11 +457,16 @@ export const PrintableFormulir3: React.FC<{ request?: LoanRequest | null; blank?
             <td className="py-0.5">{f1?.identitas.jabatan || DOTS}</td>
           </tr>
           <tr>
-            <td className="pl-4 py-0.5 align-top">d. Unit Kerja</td>
+            <td className="pl-4 py-0.5 align-top">
+              {f1?.eksternal?.isExternal ? 'd. Lembaga / Instansi' : 'd. Unit Kerja'}
+            </td>
             <td className="py-0.5 align-top">:</td>
             <td className="py-0.5">
-              {f1?.identitas.unitKerja ? `${f1.identitas.unitKerja} — ` : `${SHORT_DOTS} `}Dinas Perpustakaan dan
-              Kearsipan
+              {f1?.eksternal?.isExternal
+                ? `${f1.identitas.unitKerja} (Pemohon Luar Instansi)`
+                : f1?.identitas.unitKerja
+                  ? `${f1.identitas.unitKerja} — Dinas Perpustakaan dan Kearsipan`
+                  : `${SHORT_DOTS} Dinas Perpustakaan dan Kearsipan`}
             </td>
           </tr>
         </tbody>

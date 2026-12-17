@@ -5,8 +5,10 @@ import {
   ArrowRight,
   Bell,
   CheckCheck,
+  CheckCircle2,
   Clock,
   Database,
+  Download,
   FileText,
   History,
   LogOut,
@@ -44,6 +46,7 @@ import { Formulir4View } from './Formulir4View';
 import { LiveDateTimeTicker } from './LiveDateTimeTicker';
 import { AdminPanelView, AssetsCatalogView, ReportsView } from './ReportsAndAdminView';
 import { RequestsRunningTicker } from './RequestsRunningTicker';
+import { downloadFormPdf } from '../utils/pdfForms';
 
 interface WorkspaceDashboardProps {
   user: AuthUser;
@@ -164,6 +167,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [creatingNew, setCreatingNew] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FormTab>('f1');
+  const [justSubmittedRequest, setJustSubmittedRequest] = useState<LoanRequest | null>(null);
 
   // Notification Bell Popover
   const [notifOpen, setNotifOpen] = useState(false);
@@ -176,6 +180,13 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [actionNotice, setActionNotice] = useState('');
 
   const isActualAdmin = (user.trueRole || user.role) === 'admin';
+  const canViewRequestsQueue = [
+    'pengurus_barang',
+    'kasubbag_umpeg',
+    'sekretaris',
+    'kepala_dinas',
+    'admin',
+  ].includes(user.role);
   const canDeleteRequest = user.role === 'pengurus_barang' || user.role === 'kasubbag_umpeg' || isActualAdmin;
 
   const fetchAllWorkspaceData = useCallback(async () => {
@@ -277,9 +288,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   };
 
   const handleRequestUpdated = async (updated: LoanRequest) => {
+    const wasCreatingNew = creatingNew || (!canViewRequestsQueue && !selectedRequestId);
     setCreatingNew(false);
-    setSelectedRequestId(updated.id);
-    await Promise.all([fetchAllWorkspaceData(), loadLogsForRequest(updated.id)]);
+    if (!canViewRequestsQueue && wasCreatingNew) {
+      setSelectedRequestId(null);
+      setJustSubmittedRequest(updated);
+    } else {
+      setJustSubmittedRequest(null);
+      setSelectedRequestId(updated.id);
+      await loadLogsForRequest(updated.id);
+    }
+    await fetchAllWorkspaceData();
   };
 
   const handleConfirmDeleteRequest = async () => {
@@ -400,12 +419,14 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                 onClick={() => {
                   setSection('requests');
                   setCreatingNew(false);
+                  setSelectedRequestId(null);
+                  setJustSubmittedRequest(null);
                 }}
                 className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
                   section === 'requests' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
                 }`}
               >
-                Permohonan Aset
+                {canViewRequestsQueue ? 'Permohonan Aset' : 'Ajukan Peminjaman'}
               </button>
               <button
                 type="button"
@@ -416,15 +437,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               >
                 Daftar Aset BMD ({assets.length})
               </button>
-              <button
-                type="button"
-                onClick={() => setSection('reports')}
-                className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
-                  section === 'reports' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
-                }`}
-              >
-                Rekap Laporan
-              </button>
+              {canViewRequestsQueue && (
+                <button
+                  type="button"
+                  onClick={() => setSection('reports')}
+                  className={`whitespace-nowrap shrink-0 cursor-pointer hover:text-[#0B1F3A] transition-colors ${
+                    section === 'reports' ? 'text-[#0B1F3A] font-semibold underline underline-offset-4' : ''
+                  }`}
+                >
+                  Rekap Laporan
+                </button>
+              )}
               {isActualAdmin && (
                 <button
                   type="button"
@@ -553,10 +576,12 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             onClick={() => {
               setSection('requests');
               setCreatingNew(false);
+              setSelectedRequestId(null);
+              setJustSubmittedRequest(null);
             }}
             className={`whitespace-nowrap shrink-0 ${section === 'requests' ? 'text-[#0F294A] font-bold' : ''}`}
           >
-            Permohonan
+            {canViewRequestsQueue ? 'Permohonan' : 'Ajukan'}
           </button>
           <button
             type="button"
@@ -565,13 +590,15 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           >
             Aset BMD ({assets.length})
           </button>
-          <button
-            type="button"
-            onClick={() => setSection('reports')}
-            className={`whitespace-nowrap shrink-0 ${section === 'reports' ? 'text-[#0F294A] font-bold' : ''}`}
-          >
-            Rekap Laporan
-          </button>
+          {canViewRequestsQueue && (
+            <button
+              type="button"
+              onClick={() => setSection('reports')}
+              className={`whitespace-nowrap shrink-0 ${section === 'reports' ? 'text-[#0F294A] font-bold' : ''}`}
+            >
+              Rekap Laporan
+            </button>
+          )}
           {isActualAdmin && (
             <button
               type="button"
@@ -589,31 +616,33 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
 
       <LiveDateTimeTicker />
 
-      <RequestsRunningTicker
-        loading={loading}
-        items={requests
-          .filter(
-            (r) =>
-              r.status !== 'Selesai / Dikembalikan' &&
-              r.status !== 'Ditolak' &&
-              r.status !== 'Tidak Dapat Diproses'
-          )
-          .slice(0, 12)
-          .map((r) => ({
-            id: r.id,
-            nomorPermohonan: r.nomorPermohonan,
-            namaAset: r.formulir1.barang.namaSpesifikasiBarang,
-            bidangPemohon: r.ownerBidang,
-            status: r.status,
-            tanggalLabel: formatTanggalSingkat(r.createdAt),
-          }))}
-        onSelectItem={(tickerItem) => {
-          const target = requests.find((r) => r.id === tickerItem.id);
-          if (target) {
-            openRequestInContext(target);
-          }
-        }}
-      />
+      {canViewRequestsQueue && (
+        <RequestsRunningTicker
+          loading={loading}
+          items={requests
+            .filter(
+              (r) =>
+                r.status !== 'Selesai / Dikembalikan' &&
+                r.status !== 'Ditolak' &&
+                r.status !== 'Tidak Dapat Diproses'
+            )
+            .slice(0, 12)
+            .map((r) => ({
+              id: r.id,
+              nomorPermohonan: r.nomorPermohonan,
+              namaAset: r.formulir1.barang.namaSpesifikasiBarang,
+              bidangPemohon: r.ownerBidang,
+              status: r.status,
+              tanggalLabel: formatTanggalSingkat(r.createdAt),
+            }))}
+          onSelectItem={(tickerItem) => {
+            const target = requests.find((r) => r.id === tickerItem.id);
+            if (target) {
+              openRequestInContext(target);
+            }
+          }}
+        />
+      )}
 
       {/* Demo Mode Banner (only shown if explicitly in demo mode) */}
       {demoMode && (
@@ -647,6 +676,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               >
                 <option value="admin">Administrator Sistem</option>
                 <option value="pemohon">Pemohon Bidang</option>
+                <option value="pemohon_eksternal">Pemohon Luar Instansi (Umum)</option>
                 <option value="pengurus_barang">Pengurus Barang (Hj. AMINAH, SE)</option>
                 <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian (HJ. NINA DELWINA)</option>
                 <option value="sekretaris">Sekretaris Dinas (Dra. Hj. Norhayati)</option>
@@ -672,17 +702,17 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       )}
 
       {/* Active Warning Banner */}
-      {(slaBreaches.length > 0 || overdueReturns.length > 0 || unreadCount > 0) && (
+      {((canViewRequestsQueue && (slaBreaches.length > 0 || overdueReturns.length > 0)) || unreadCount > 0) && (
         <div className="no-print bg-white border-b border-slate-200">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-4">
-              {slaBreaches.length > 0 && (
+              {canViewRequestsQueue && slaBreaches.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>{slaBreaches.length} permohonan melewati standar 1 hari kerja</span>
                 </span>
               )}
-              {overdueReturns.length > 0 && (
+              {canViewRequestsQueue && overdueReturns.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-red-700">
                   <Clock className="w-4 h-4 text-red-600 shrink-0" />
                   <span>{overdueReturns.length} aset terlambat dikembalikan</span>
@@ -708,7 +738,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {!loading && assets.length === 0 && (
+        {!loading && canViewRequestsQueue && assets.length === 0 && (
           <div className="no-print mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="text-blue-950">
               <p className="font-bold">
@@ -771,12 +801,12 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             assets={assets}
             onAssetsChanged={() => void fetchAllWorkspaceData()}
           />
-        ) : section === 'reports' ? (
+        ) : section === 'reports' && canViewRequestsQueue ? (
           <ReportsView
             requests={requests}
             onSelectRequest={(r) => openRequestInContext(r)}
           />
-        ) : section === 'admin' ? (
+        ) : section === 'admin' && isActualAdmin ? (
           <AdminPanelView
             user={user}
             assets={assets}
@@ -818,7 +848,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0F294A] cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Daftar Permohonan</span>
+                  <span>{canViewRequestsQueue ? 'Kembali ke Daftar Permohonan' : 'Kembali ke Form Pengajuan'}</span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -994,20 +1024,103 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               </div>
             )}
           </div>
+        ) : !canViewRequestsQueue ? (
+          /* Applicant Workspace (Internal Bidang & External): Submit Form Directly — Daftar Berkas Pengajuan Disembunyikan */
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1F3A]">
+                  {user.role === 'pemohon_eksternal'
+                    ? 'Permohonan Peminjaman Tempat / Aset (Luar Instansi)'
+                    : `Ajukan Permohonan Aset — ${user.bidang}`}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  {user.role === 'pemohon_eksternal'
+                    ? 'Isi Formulir 1 di bawah ini untuk mengajukan peminjaman tempat atau fasilitas kegiatan. Daftar pengajuan hanya dikelola oleh Verifikator dan Pengurus Barang.'
+                    : 'Lengkapi Formulir 1 di bawah ini untuk mengajukan peminjaman fasilitas BMD. Tindak lanjut dan status penerbitan Surat Izin disampaikan melalui lonceng notifikasi.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenBlankForms(1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0B1F3A] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Cetak Blangko (1–4)</span>
+              </button>
+            </div>
+
+            {justSubmittedRequest ? (
+              <div className="bg-white border border-emerald-200 rounded-xl p-6 sm:p-8 space-y-5 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base sm:text-lg font-bold text-[#0B1F3A]">
+                      Permohonan Berhasil Diajukan
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      Berkas permohonan Anda dengan nomor{' '}
+                      <strong className="font-mono text-[#0B1F3A]">{justSubmittedRequest.nomorPermohonan}</strong> untuk{' '}
+                      <strong>{justSubmittedRequest.formulir1.barang.namaSpesifikasiBarang}</strong> telah diteruskan
+                      ke Pengurus Barang &amp; Verifikator DISPERSIP.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => void downloadFormPdf(1, { request: justSubmittedRequest, blank: false })}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14345E] rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Unduh Bukti Formulir 1 (PDF)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = justSubmittedRequest;
+                      setJustSubmittedRequest(null);
+                      openRequestInContext(target);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0B1F3A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Lihat Berkas Ini</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setJustSubmittedRequest(null)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Ajukan Permohonan Baru</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <Formulir1View
+                user={user}
+                assets={assets}
+                requests={requests}
+                onSaved={(created) => void handleRequestUpdated(created)}
+                onSeedSampleAssets={handleSeedSampleAssets}
+                seedingAssets={seedingInitial}
+              />
+            )}
+          </div>
         ) : (
-          /* Requests List View */
+          /* Requests List View (Khusus Verifikator & Pengurus Barang) */
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1F3A]">
-                  {user.role === 'pemohon'
-                    ? `Permohonan Aset — ${user.bidang}`
-                    : 'Pengelolaan Permohonan Peminjaman Aset'}
+                  Pengelolaan Permohonan Peminjaman Aset
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  {user.role === 'pemohon'
-                    ? 'Menampilkan permohonan resmi milik unit bidang Anda beserta status penyelesaiannya.'
-                    : 'Pantau, verifikasi, paraf, dan sahkan berkas permohonan peminjaman fasilitas kantor.'}
+                  Pantau, verifikasi, paraf, dan sahkan berkas permohonan peminjaman fasilitas kantor dari unit bidang maupun luar instansi.
                 </p>
               </div>
 
@@ -1020,7 +1133,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                   <Printer className="w-4 h-4" />
                   <span>Cetak Blangko (1–4)</span>
                 </button>
-                {(user.role === 'pemohon' || user.role === 'admin') && (
+                {user.role === 'admin' && (
                   <button
                     type="button"
                     onClick={() => setCreatingNew(true)}
@@ -1120,7 +1233,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                         <span className="text-slate-300 hidden md:inline" aria-hidden="true">
                           &middot;
                         </span>
-                        <span className="text-xs text-slate-600">{r.ownerBidang}</span>
+                        <span className="text-xs text-slate-600">
+                          {r.ownerBidang}
+                          {r.formulir1.eksternal?.isExternal ? ' (Luar Instansi)' : ''}
+                        </span>
                       </div>
                       <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
                         <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
@@ -1212,7 +1328,14 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900 text-xs">{r.ownerBidang}</div>
-                          <div className="text-xs text-slate-600">{r.formulir1.identitas.nama}</div>
+                          <div className="text-xs text-slate-600">
+                            {r.formulir1.identitas.nama}
+                            {r.formulir1.eksternal?.isExternal && (
+                              <span className="ml-1.5 text-[11px] font-semibold text-blue-800">
+                                &middot; Luar Instansi
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-medium text-slate-900 text-xs sm:text-sm">

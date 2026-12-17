@@ -924,6 +924,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                           className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
                         >
                           <option value="pemohon">Pemohon Bidang</option>
+                          <option value="pemohon_eksternal">Pemohon Luar Instansi</option>
                           <option value="pengurus_barang">Pengurus Barang</option>
                           <option value="kasubbag_umpeg">Kasubbag Umum &amp; Kepegawaian</option>
                           <option value="sekretaris">Sekretaris Dinas</option>

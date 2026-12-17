@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import dotenv from 'dotenv';
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import zlib from 'zlib';
 import type {
   ActivityLogEntry,
@@ -2567,6 +2568,7 @@ app.post('/api/admin/users', requireAuth, requireRole('admin'), (req, res) => {
   const roleLabels: Record<UserRole, string> = {
     admin: 'Administrator',
     pemohon: 'Pemohon Bidang',
+    pemohon_eksternal: 'Pemohon Luar Instansi',
     pengurus_barang: 'Pengurus Barang',
     kasubbag_umpeg: 'Kasubbag Umum & Kepegawaian',
     sekretaris: 'Sekretaris',
@@ -2605,6 +2607,7 @@ app.put('/api/admin/users/:id', requireAuth, requireRole('admin'), (req, res) =>
     const roleLabels: Record<UserRole, string> = {
       admin: 'Administrator',
       pemohon: 'Pemohon Bidang',
+      pemohon_eksternal: 'Pemohon Luar Instansi',
       pengurus_barang: 'Pengurus Barang',
       kasubbag_umpeg: 'Kasubbag Umum & Kepegawaian',
       sekretaris: 'Sekretaris',

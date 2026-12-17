@@ -62,7 +62,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "pemohon", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
+          "enum": ["admin", "pemohon", "pemohon_eksternal", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
         },
         "roleLabel": {
           "type": "string",
@@ -260,7 +260,7 @@
         },
         "targetRole": {
           "type": "string",
-          "enum": ["admin", "pemohon", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
+          "enum": ["admin", "pemohon", "pemohon_eksternal", "pengurus_barang", "kasubbag_umpeg", "sekretaris", "kepala_dinas"]
         },
         "targetBidang": {
           "type": "string",

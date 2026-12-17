@@ -320,6 +320,6 @@ export function buildPublicSummaryPayload(allRequests: LoanRequest[]) {
     keterlambatanPengembalian: terlambat,
     totalPermohonanAktif: active.length,
     suratIzinTerbit: suratTerbit,
-    pengingatAktif: active.slice(0, 30).map(buildReminderFromRequest),
+    pengingatAktif: [] as PublicServiceReminder[],
   };
 }

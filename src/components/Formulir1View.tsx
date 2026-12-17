@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Printer, Save, Search, Send, X } from 'lucide-react';
-import { formatTanggalIndonesia, PERNYATAAN_KOMITMEN_F1 } from '../constants/officialData';
+import { AlertTriangle, Building2, CheckCircle2, FileText, Printer, Save, Search, Send, X } from 'lucide-react';
+import {
+  EXTERNAL_FACILITY_PRESETS,
+  formatTanggalIndonesia,
+  PERNYATAAN_KOMITMEN_F1,
+} from '../constants/officialData';
 import { createLoanRequest, updateFormulir1 } from '../services/firestoreService';
 import { DEFAULT_SAMPLE_ASSETS } from '../services/seedData';
-import type { AssetItem, AuthUser, Formulir1Data, LoanRequest } from '../types';
+import type { AssetItem, AuthUser, ExternalApplicantInfo, Formulir1Data, LoanRequest } from '../types';
 import { checkScheduleConflictFromLists } from '../utils/slaAndTte';
 import { FormPrintPreviewModal, PrintableFormulir1 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
@@ -53,16 +57,34 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   const isNew = !request;
   const canEdit =
     isNew ||
-    ((user.role === 'pemohon' || user.role === 'admin') &&
+    ((user.role === 'pemohon' || user.role === 'pemohon_eksternal' || user.role === 'admin') &&
       (request.status === 'Diajukan' || request.status === 'Dikembalikan untuk Dilengkapi'));
 
+  const [adminExternalToggle, setAdminExternalToggle] = useState<boolean>(
+    Boolean(request?.formulir1.eksternal?.isExternal)
+  );
+  const isExternalMode =
+    user.role === 'pemohon_eksternal' ||
+    Boolean(request?.formulir1.eksternal?.isExternal) ||
+    (user.role === 'admin' && isNew && adminExternalToggle);
+
   const [identitas, setIdentitas] = useState({
-    nama: request?.formulir1.identitas.nama || '',
-    nip: request?.formulir1.identitas.nip || '',
+    nama: request?.formulir1.identitas.nama || (user.role === 'pemohon_eksternal' ? user.nama : ''),
+    nip: request?.formulir1.identitas.nip || (user.role === 'pemohon_eksternal' ? '-' : ''),
     jabatan: request?.formulir1.identitas.jabatan || '',
     unitKerja: request?.formulir1.identitas.unitKerja || (user.role === 'pemohon' ? user.bidang : ''),
     nomorWa: request?.formulir1.identitas.nomorWa || '',
     namaAtasanLangsung: request?.formulir1.identitas.namaAtasanLangsung || '',
+  });
+
+  const [eksternal, setEksternal] = useState({
+    namaLembaga: request?.formulir1.eksternal?.namaLembaga || '',
+    alamatLembaga: request?.formulir1.eksternal?.alamatLembaga || '',
+    nomorSuratPermohonan: request?.formulir1.eksternal?.nomorSuratPermohonan || '',
+    perihalSurat: request?.formulir1.eksternal?.perihalSurat || '',
+    jumlahPeserta: request?.formulir1.eksternal?.jumlahPeserta || '',
+    rundownRingkas: request?.formulir1.eksternal?.rundownRingkas || '',
+    lampiranKeterangan: request?.formulir1.eksternal?.lampiranKeterangan || '',
   });
 
   const [barang, setBarang] = useState({
@@ -164,7 +186,35 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       namaSpesifikasiBarang: `${asset.nama} (${asset.spesifikasi})`,
       nibarEbmd: asset.nibar,
       kondisi: asset.kondisiDefault,
+      lokasiPenggunaan: prev.lokasiPenggunaan || asset.lokasiPenyimpanan,
     }));
+  };
+
+  const handleSelectExternalFacilityPreset = (presetId: string) => {
+    const preset = EXTERNAL_FACILITY_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setBarang((prev) => ({
+      ...prev,
+      assetId: '',
+      namaSpesifikasiBarang: preset.nama,
+      nibarEbmd: preset.nibar,
+      lokasiPenggunaan: preset.lokasi,
+      keterangan: prev.keterangan || preset.keterangan,
+    }));
+  };
+
+  const buildExternalPayload = (): ExternalApplicantInfo | undefined => {
+    if (!isExternalMode) return undefined;
+    return {
+      isExternal: true,
+      namaLembaga: eksternal.namaLembaga.trim(),
+      alamatLembaga: eksternal.alamatLembaga.trim(),
+      nomorSuratPermohonan: eksternal.nomorSuratPermohonan.trim() || '-',
+      perihalSurat: eksternal.perihalSurat.trim(),
+      jumlahPeserta: eksternal.jumlahPeserta.trim() || '-',
+      rundownRingkas: eksternal.rundownRingkas.trim() || '-',
+      lampiranKeterangan: eksternal.lampiranKeterangan.trim() || '-',
+    };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -172,12 +222,35 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     setError('');
     setSuccessMsg('');
 
-    if (!identitas.nama.trim() || !identitas.nip.trim() || !identitas.jabatan.trim() || !identitas.unitKerja.trim() || !identitas.nomorWa.trim() || !identitas.namaAtasanLangsung.trim()) {
+    const effectiveUnitKerja = isExternalMode
+      ? identitas.unitKerja.trim() || eksternal.namaLembaga.trim()
+      : identitas.unitKerja.trim();
+    const effectiveNip = isExternalMode ? identitas.nip.trim() || '-' : identitas.nip.trim();
+    const effectiveAtasan = isExternalMode
+      ? identitas.namaAtasanLangsung.trim() || eksternal.namaLembaga.trim()
+      : identitas.namaAtasanLangsung.trim();
+    const effectiveNibar = isExternalMode ? barang.nibarEbmd.trim() || '-' : barang.nibarEbmd.trim();
+
+    if (isExternalMode) {
+      if (!eksternal.namaLembaga.trim() || !eksternal.alamatLembaga.trim() || !eksternal.perihalSurat.trim()) {
+        setError('Nama lembaga/komunitas, alamat lembaga, dan perihal permohonan wajib diisi lengkap.');
+        return;
+      }
+    }
+
+    if (
+      !identitas.nama.trim() ||
+      !effectiveNip ||
+      !identitas.jabatan.trim() ||
+      !effectiveUnitKerja ||
+      !identitas.nomorWa.trim() ||
+      !effectiveAtasan
+    ) {
       setError('Seluruh data identitas pemohon wajib diisi lengkap dan tidak boleh hanya spasi.');
       return;
     }
-    if (!barang.namaSpesifikasiBarang.trim() || !barang.nibarEbmd.trim() || !barang.keperluan.trim() || !barang.lokasiPenggunaan.trim()) {
-      setError('Rincian barang, NIBAR, keperluan, dan lokasi penggunaan wajib diisi lengkap.');
+    if (!barang.namaSpesifikasiBarang.trim() || !effectiveNibar || !barang.keperluan.trim() || !barang.lokasiPenggunaan.trim()) {
+      setError('Rincian barang/tempat, NIBAR (isi "-" jika ruangan umum), keperluan, dan lokasi wajib diisi.');
       return;
     }
 
@@ -201,13 +274,23 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
       return;
     }
 
+    const extPayload = buildExternalPayload();
     const payload: Formulir1Data = {
-      identitas,
+      identitas: {
+        nama: identitas.nama.trim(),
+        nip: effectiveNip,
+        jabatan: identitas.jabatan.trim(),
+        unitKerja: effectiveUnitKerja,
+        nomorWa: identitas.nomorWa.trim(),
+        namaAtasanLangsung: effectiveAtasan,
+      },
       barang: {
         ...barang,
+        nibarEbmd: effectiveNibar,
         waktuMulai: startDate.toISOString(),
         waktuSelesai: endDate.toISOString(),
       },
+      ...(extPayload ? { eksternal: extPayload } : {}),
       komitmenDicentang: komitmen,
       tandaTanganPemohon: signature,
       tanggalPengajuan: request?.formulir1.tanggalPengajuan || new Date().toISOString(),
@@ -248,17 +331,24 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
         id: 'draft',
         nomorPermohonan: '(Belum Diterbitkan)',
         ownerUserId: user.id,
-        ownerBidang: identitas.unitKerja || user.bidang,
+        ownerBidang: (isExternalMode ? eksternal.namaLembaga : identitas.unitKerja) || user.bidang,
         status: 'Diajukan',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         formulir1: {
-          identitas,
+          identitas: {
+            ...identitas,
+            nip: identitas.nip || (isExternalMode ? '-' : ''),
+            unitKerja: identitas.unitKerja || eksternal.namaLembaga,
+            namaAtasanLangsung: identitas.namaAtasanLangsung || eksternal.namaLembaga,
+          },
           barang: {
             ...barang,
+            nibarEbmd: barang.nibarEbmd || (isExternalMode ? '-' : ''),
             waktuMulai: barang.waktuMulai ? new Date(barang.waktuMulai).toISOString() : '',
             waktuSelesai: barang.waktuSelesai ? new Date(barang.waktuSelesai).toISOString() : '',
           },
+          ...(isExternalMode ? { eksternal: buildExternalPayload() } : {}),
           komitmenDicentang: komitmen,
           tandaTanganPemohon: signature,
           tanggalPengajuan: new Date().toISOString(),
@@ -329,6 +419,33 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
           </div>
         </div>
 
+        {/* Optional mode switch for Admin when testing external submission */}
+        {user.role === 'admin' && isNew && (
+          <div className="mb-5 p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#0F294A]">Jenis Pengajuan Formulir 1:</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAdminExternalToggle(false)}
+                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
+                  !adminExternalToggle ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-300 text-slate-700'
+                }`}
+              >
+                Internal Bidang DISPERSIP
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminExternalToggle(true)}
+                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
+                  adminExternalToggle ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-300 text-slate-700'
+                }`}
+              >
+                Pemohon Luar Instansi (Umum)
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Official Letter Structure matching attachment 1 */}
         <div className="text-center font-serif text-slate-900 mb-5">
           <h4 className="text-sm sm:text-base font-bold uppercase">
@@ -340,6 +457,11 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
               {request?.nomorPermohonan || '(Diterbitkan Otomatis Saat Diajukan)'}
             </span>
           </p>
+          {isExternalMode && (
+            <p className="text-[11px] font-sans font-semibold text-blue-900 mt-1">
+              Jalur Permohonan Masyarakat / Komunitas / Instansi Luar
+            </p>
+          )}
         </div>
 
         <div className="font-serif text-xs sm:text-sm text-slate-900 mb-6 space-y-0.5">
@@ -366,19 +488,21 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                   disabled={!canEdit}
                   value={identitas.nama}
                   onChange={(e) => setIdentitas({ ...identitas, nama: e.target.value })}
-                  placeholder="Nama lengkap pegawai pemohon"
+                  placeholder={isExternalMode ? 'Nama lengkap penanggung jawab / ketua' : 'Nama lengkap pegawai pemohon'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">b. NIP</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isExternalMode ? 'b. NIK / No. Identitas (isi "-" jika tidak ada)' : 'b. NIP'}
+                </label>
                 <input
                   type="text"
-                  required
+                  required={!isExternalMode}
                   disabled={!canEdit}
                   value={identitas.nip}
                   onChange={(e) => setIdentitas({ ...identitas, nip: e.target.value })}
-                  placeholder="198XXXXXXXXXXXXXXX"
+                  placeholder={isExternalMode ? 'NIK KTP atau -' : '198XXXXXXXXXXXXXXX'}
                   className="w-full px-3 py-2 font-mono border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>
@@ -390,19 +514,23 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                   disabled={!canEdit}
                   value={identitas.jabatan}
                   onChange={(e) => setIdentitas({ ...identitas, jabatan: e.target.value })}
-                  placeholder="Jabatan struktural / fungsional"
+                  placeholder={
+                    isExternalMode ? 'mis. Ketua / Sekretaris / Koordinator Acara' : 'Jabatan struktural / fungsional'
+                  }
                   className="w-full px-3 py-2 border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">d. Unit Kerja</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isExternalMode ? 'd. Lembaga / Komunitas / Instansi Asal' : 'd. Unit Kerja'}
+                </label>
                 <input
                   type="text"
                   required
                   disabled={!canEdit}
                   value={identitas.unitKerja}
                   onChange={(e) => setIdentitas({ ...identitas, unitKerja: e.target.value })}
-                  placeholder="Bidang / Sekretariat"
+                  placeholder={isExternalMode ? 'mis. Mendongeng Banjarmasin / Sekolah' : 'Bidang / Sekretariat'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>
@@ -419,25 +547,157 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">f. Nama Atasan Langsung</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isExternalMode ? 'f. Pimpinan / Penanggung Jawab Lembaga' : 'f. Nama Atasan Langsung'}
+                </label>
                 <input
                   type="text"
-                  required
+                  required={!isExternalMode}
                   disabled={!canEdit}
                   value={identitas.namaAtasanLangsung}
                   onChange={(e) => setIdentitas({ ...identitas, namaAtasanLangsung: e.target.value })}
-                  placeholder="Kepala Bidang / Kepala Subbagian"
+                  placeholder={isExternalMode ? 'Nama Ketua / Pimpinan Lembaga' : 'Kepala Bidang / Kepala Subbagian'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>
             </div>
           </section>
 
+          {isExternalMode && (
+            <section className="bg-slate-50 border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#0F294A] border-b border-slate-200 pb-2">
+                <Building2 className="w-4 h-4 shrink-0" />
+                <span>Identitas Lembaga / Komunitas &amp; Rincian Surat Permohonan Eksternal</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Lembaga / Organisasi / Komunitas *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canEdit}
+                    value={eksternal.namaLembaga}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEksternal((prev) => ({ ...prev, namaLembaga: val }));
+                      if (!identitas.unitKerja || identitas.unitKerja === eksternal.namaLembaga) {
+                        setIdentitas((prev) => ({ ...prev, unitKerja: val }));
+                      }
+                    }}
+                    placeholder="mis. Mendongeng Banjarmasin / SDN ..."
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nomor Surat Permohonan Resmi (jika ada)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={eksternal.nomorSuratPermohonan}
+                    onChange={(e) => setEksternal({ ...eksternal, nomorSuratPermohonan: e.target.value })}
+                    placeholder="mis. 02/XII/DP-MB/2026 atau -"
+                    className="w-full px-3 py-2 font-mono bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Alamat Lembaga &amp; Kontak / Media Sosial *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canEdit}
+                    value={eksternal.alamatLembaga}
+                    onChange={(e) => setEksternal({ ...eksternal, alamatLembaga: e.target.value })}
+                    placeholder="mis. Jl. Gatot Subroto IX Komp. Pandan Wangi No. 37 Banjarmasin Timur (@mendongengbanjarmasin)"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Perihal Surat Permohonan *</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canEdit}
+                    value={eksternal.perihalSurat}
+                    onChange={(e) => setEksternal({ ...eksternal, perihalSurat: e.target.value })}
+                    placeholder="mis. Permohonan Kolaborasi dan Pemakaian Tempat Kegiatan"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Perkiraan Jumlah &amp; Unsur Peserta
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={eksternal.jumlahPeserta}
+                    onChange={(e) => setEksternal({ ...eksternal, jumlahPeserta: e.target.value })}
+                    placeholder="mis. Total 40 orang (15 Anak TK/PAUD, 7 Pendamping, 10 Panitia)"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Ringkasan Rundown / Susunan Kegiatan (opsional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    disabled={!canEdit}
+                    value={eksternal.rundownRingkas}
+                    onChange={(e) => setEksternal({ ...eksternal, rundownRingkas: e.target.value })}
+                    placeholder="mis. 09.30-09.45 Pembukaan; 09.45-10.15 Mendongeng; 10.25-10.55 Membaca Buku; 10.55-11.00 Penutup"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Keterangan Lampiran / Dokumen Pendukung (opsional)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={eksternal.lampiranKeterangan}
+                    onChange={(e) => setEksternal({ ...eksternal, lampiranKeterangan: e.target.value })}
+                    placeholder="mis. 1 berkas CV pemohon & rundown acara"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Section II: Rincian Barang */}
           <section className="space-y-3">
             <p className="text-xs sm:text-sm font-serif text-slate-900">
               Mengajukan permohonan penggunaan/ peminjaman fasilitas kantor dengan rincian sebagai berikut :
             </p>
+
+            {canEdit && isExternalMode && (
+              <div className="bg-blue-50/60 border border-blue-200 rounded-md p-3.5 space-y-2.5">
+                <p className="text-xs font-semibold text-[#0F294A]">
+                  Pilihan Cepat Tempat &amp; Fasilitas Publik Populer untuk Eksternal:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {EXTERNAL_FACILITY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectExternalFacilityPreset(preset.id)}
+                      className="text-left p-2.5 bg-white hover:bg-blue-50 border border-slate-200 hover:border-[#0F294A] rounded-md transition-colors cursor-pointer"
+                    >
+                      <p className="text-xs font-bold text-[#0F294A] leading-snug">{preset.nama}</p>
+                      <p className="text-[11px] text-slate-500 mt-1">{preset.lokasi}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {canEdit && (
               <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-3">
@@ -614,14 +874,16 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">b. NIBAR Ebmd</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isExternalMode ? 'b. NIBAR Ebmd (isi "-" jika ruangan umum)' : 'b. NIBAR Ebmd'}
+                </label>
                 <input
                   type="text"
-                  required
+                  required={!isExternalMode}
                   disabled={!canEdit}
                   value={barang.nibarEbmd}
                   onChange={(e) => setBarang({ ...barang, nibarEbmd: e.target.value })}
-                  placeholder="1.3.2.XX.XX.XX.XXX.XXX"
+                  placeholder={isExternalMode ? 'Kode NIBAR atau -' : '1.3.2.XX.XX.XX.XXX.XXX'}
                   className="w-full px-3 py-2 font-mono border border-slate-300 rounded-md disabled:bg-slate-50"
                 />
               </div>

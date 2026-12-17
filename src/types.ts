@@ -1,6 +1,7 @@
 export type UserRole =
   | 'admin'
   | 'pemohon'
+  | 'pemohon_eksternal'
   | 'pengurus_barang'
   | 'kasubbag_umpeg'
   | 'sekretaris'
@@ -59,6 +60,17 @@ export interface PemohonIdentity {
   namaAtasanLangsung: string;
 }
 
+export interface ExternalApplicantInfo {
+  isExternal: true;
+  namaLembaga: string;
+  alamatLembaga: string;
+  nomorSuratPermohonan: string;
+  perihalSurat: string;
+  jumlahPeserta: string;
+  rundownRingkas: string;
+  lampiranKeterangan: string;
+}
+
 export interface RincianBarang {
   assetId?: string;
   namaSpesifikasiBarang: string;
@@ -75,6 +87,7 @@ export interface RincianBarang {
 export interface Formulir1Data {
   identitas: PemohonIdentity;
   barang: RincianBarang;
+  eksternal?: ExternalApplicantInfo;
   komitmenDicentang: boolean[]; // 6 checkboxes
   tandaTanganPemohon: string; // data URL PNG
   tanggalPengajuan: string;

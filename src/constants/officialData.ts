@@ -76,11 +76,42 @@ export const ALUR_RESMI_TAHAPAN = [
 export const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrator Sistem',
   pemohon: 'Pemohon Bidang',
+  pemohon_eksternal: 'Pemohon Luar Instansi',
   pengurus_barang: 'Pengurus Barang',
   kasubbag_umpeg: 'Kasubbag Umum & Kepegawaian',
   sekretaris: 'Sekretaris Dinas',
   kepala_dinas: 'Kepala Dinas',
 };
+
+export const EXTERNAL_FACILITY_PRESETS: Array<{
+  id: string;
+  nama: string;
+  lokasi: string;
+  nibar: string;
+  keterangan: string;
+}> = [
+  {
+    id: 'ext_kamboja',
+    nama: 'Ruang / Area Layanan Perpustakaan Taman Kamboja Banjarmasin',
+    lokasi: 'Perpustakaan Taman Kamboja, Jl. H. Anang Adenansi Banjarmasin',
+    nibar: '-',
+    keterangan: 'Pemakaian tempat kegiatan literasi / kolaborasi eksternal',
+  },
+  {
+    id: 'ext_aula_depo',
+    nama: 'Aula / Ruang Rapat Utama Depo Arsip Lantai 2',
+    lokasi: 'Gedung Depo Arsip DISPERSIP, Jl. K.S. Tubun Lt. 2 Banjarmasin',
+    nibar: '1.3.3.01.01.01.001.001',
+    keterangan: 'Kapasitas 80 kursi, proyektor & tata suara',
+  },
+  {
+    id: 'ext_pusling',
+    nama: 'Mobil Perpustakaan Keliling & Sistem Tata Suara Operasional',
+    lokasi: 'Lokasi Kegiatan Komunitas / Sekolah di Kota Banjarmasin',
+    nibar: '1.3.2.02.01.04.003.001',
+    keterangan: 'Dukungan armada buku bacaan & tata suara kegiatan literasi',
+  },
+];
 
 export const BIDANG_OPTIONS: string[] = [
   'Bidang Pengelolaan Arsip',

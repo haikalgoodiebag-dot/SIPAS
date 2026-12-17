@@ -37,7 +37,8 @@ export const Formulir4View: React.FC<Formulir4ViewProps> = ({ user, request, onU
   const [err4A, setErr4A] = useState('');
 
   // Bagian B state
-  const canPemohonMarkReturn = user.role === 'pemohon' && request.status === 'Sedang Dipinjam';
+  const canPemohonMarkReturn =
+    (user.role === 'pemohon' || user.role === 'pemohon_eksternal') && request.status === 'Sedang Dipinjam';
   const canFill4B =
     user.role === 'pengurus_barang' &&
     (request.status === 'Sedang Dipinjam' || request.status === 'Menunggu Konfirmasi Pengembalian');

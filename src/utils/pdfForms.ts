@@ -136,6 +136,7 @@ function writeKeyValueLines(
 
 async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, blank = false) {
   const f1 = !blank ? request?.formulir1 : undefined;
+  const ext = f1?.eksternal?.isExternal ? f1.eksternal : undefined;
   const nomor = !blank && request?.nomorPermohonan ? request.nomorPermohonan : SHORT_DOTS;
   const tgl = f1?.tanggalPengajuan
     ? formatTanggalIndonesia(f1.tanggalPengajuan, false)
@@ -153,7 +154,15 @@ async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, bl
   doc.setFont('times', 'normal');
   doc.setFontSize(10.5);
   doc.text(`Nomor : ${nomor}`, PAGE_W / 2, y, { align: 'center' });
-  y += 9;
+  if (ext) {
+    y += 4.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('PEMOHON LUAR INSTANSI / KOLABORASI PUBLIK', PAGE_W / 2, y, { align: 'center' });
+    doc.setFont('times', 'normal');
+    doc.setFontSize(10.5);
+  }
+  y += 8;
 
   const addressee = [
     'Kepada yth.',
@@ -174,14 +183,40 @@ async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, bl
 
   y = writeKeyValueLines(doc, [
     { label: 'a. Nama', value: f1?.identitas.nama || DOTS },
-    { label: 'b. NIP', value: f1?.identitas.nip || DOTS },
+    { label: ext ? 'b. NIK / No. Identitas' : 'b. NIP', value: f1?.identitas.nip || DOTS },
     { label: 'c. Jabatan', value: f1?.identitas.jabatan || DOTS },
-    { label: 'd. Unit Kerja', value: f1?.identitas.unitKerja || DOTS },
+    { label: ext ? 'd. Lembaga / Instansi' : 'd. Unit Kerja', value: f1?.identitas.unitKerja || DOTS },
     { label: 'e. Nomor WA', value: f1?.identitas.nomorWa || DOTS },
-    { label: 'f. Nama Atasan Langsung', value: f1?.identitas.namaAtasanLangsung || DOTS },
+    {
+      label: ext ? 'f. Pimpinan Lembaga' : 'f. Nama Atasan Langsung',
+      value: f1?.identitas.namaAtasanLangsung || DOTS,
+    },
   ], y);
 
+  if (ext) {
+    y += 3;
+    y = ensurePageSpace(doc, y, 22);
+    doc.setFont('times', 'bold');
+    doc.text('Rincian Lembaga & Surat Permohonan (Luar Instansi):', MARGIN_X, y);
+    doc.setFont('times', 'normal');
+    y += 5;
+
+    const extRows = [
+      { label: 'Nama Lembaga', value: ext.namaLembaga },
+      { label: 'Alamat / Kontak', value: ext.alamatLembaga },
+      { label: 'Nomor Surat Resmi', value: ext.nomorSuratPermohonan || '-' },
+      { label: 'Perihal Surat', value: ext.perihalSurat },
+      { label: 'Jumlah Peserta', value: ext.jumlahPeserta || '-' },
+      { label: 'Lampiran Berkas', value: ext.lampiranKeterangan || '-' },
+    ];
+    if (ext.rundownRingkas && ext.rundownRingkas !== '-') {
+      extRows.push({ label: 'Ringkasan Rundown', value: ext.rundownRingkas });
+    }
+    y = writeKeyValueLines(doc, extRows, y);
+  }
+
   y += 3.5;
+  y = ensurePageSpace(doc, y, 20);
   doc.text(
     'Mengajukan permohonan penggunaan/ peminjaman fasilitas kantor dengan rincian sebagai berikut :',
     MARGIN_X,
@@ -234,7 +269,7 @@ async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, bl
   const sigCenterX = PAGE_W - MARGIN_X - 34;
   doc.text(`Banjarmasin, ${tgl}`, sigCenterX, y, { align: 'center' });
   y += 4.8;
-  doc.text('Pemohon', sigCenterX, y, { align: 'center' });
+  doc.text(ext ? `Pemohon (${ext.namaLembaga})` : 'Pemohon', sigCenterX, y, { align: 'center' });
   y += 2;
 
   const sigImg = await normalizeImageToPngOrJpeg(f1?.tandaTanganPemohon);
@@ -247,7 +282,7 @@ async function generateFormulir1Pdf(doc: jsPDF, request?: LoanRequest | null, bl
   doc.text(f1?.identitas.nama ? `(${f1.identitas.nama})` : '(nama lengkap)', sigCenterX, y, {
     align: 'center',
   });
-  if (f1?.identitas.nip) {
+  if (f1?.identitas.nip && f1.identitas.nip !== '-') {
     y += 4.4;
     doc.setFont('times', 'normal');
     doc.setFontSize(9.5);
@@ -505,13 +540,15 @@ async function generateFormulir3Pdf(doc: jsPDF, request?: LoanRequest | null, bl
     doc,
     [
       { label: 'a. Nama', value: f1?.identitas.nama || DOTS },
-      { label: 'b. NIP', value: f1?.identitas.nip || DOTS },
+      { label: f1?.eksternal?.isExternal ? 'b. NIK / No. Identitas' : 'b. NIP', value: f1?.identitas.nip || DOTS },
       { label: 'c. Jabatan', value: f1?.identitas.jabatan || DOTS },
       {
-        label: 'd. Unit Kerja',
-        value: f1?.identitas.unitKerja
-          ? `${f1.identitas.unitKerja} — Dinas Perpustakaan dan Kearsipan`
-          : `${SHORT_DOTS} Dinas Perpustakaan dan Kearsipan`,
+        label: f1?.eksternal?.isExternal ? 'd. Lembaga / Instansi' : 'd. Unit Kerja',
+        value: f1?.eksternal?.isExternal
+          ? `${f1.identitas.unitKerja} (Pemohon Luar Instansi)`
+          : f1?.identitas.unitKerja
+            ? `${f1.identitas.unitKerja} — Dinas Perpustakaan dan Kearsipan`
+            : `${SHORT_DOTS} Dinas Perpustakaan dan Kearsipan`,
       },
     ],
     y,
