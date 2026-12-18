@@ -98,7 +98,7 @@
         },
         "nibar": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 1,
           "maxLength": 80
         },
         "jumlahTotal": {
@@ -110,14 +110,24 @@
         },
         "kategori": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 100
         },
         "lokasiPenyimpanan": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 200
         },
         "tersedia": {
           "type": "boolean"
+        },
+        "aksesPeminjaman": {
+          "type": "string",
+          "enum": ["internal", "eksternal", "keduanya"]
+        },
+        "customFields": {
+          "type": "object",
+          "description": "Kolom tambahan asli dari file Excel yang diunggah pengguna."
         },
         "createdAt": {
           "type": "string",
@@ -129,6 +139,37 @@
         }
       },
       "required": ["nama", "spesifikasi", "nibar", "jumlahTotal", "kondisiDefault", "kategori", "lokasiPenyimpanan", "tersedia", "createdAt", "updatedAt"]
+    },
+    "AssetExcelFormat": {
+      "title": "AssetExcelFormat",
+      "description": "Konfigurasi skema kolom dan pemetaan format Excel aset yang diunggah.",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "headerRowIndex": {
+          "type": "number"
+        },
+        "columns": {
+          "type": "array"
+        },
+        "mapping": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["fileName", "sheetName", "headerRowIndex", "columns", "mapping", "updatedAt"]
     },
     "LoanRequest": {
       "title": "LoanRequest",
@@ -461,6 +502,10 @@
     "/assets/{assetId}": {
       "schema": { "$ref": "#/entities/AssetItem" },
       "description": "Daftar aset dan fasilitas kantor BMD yang dapat dipinjam."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AssetExcelFormat" },
+      "description": "Konfigurasi format kolom Excel aset aktif (dokumen asset_excel_format)."
     },
     "/requests/{requestId}": {
       "schema": { "$ref": "#/entities/LoanRequest" },

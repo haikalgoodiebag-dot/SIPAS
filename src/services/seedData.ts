@@ -66,6 +66,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Kendaraan dinas',
     lokasiPenyimpanan: 'Garasi Halaman Depo Arsip',
     tersedia: true,
+    aksesPeminjaman: 'internal',
   },
   {
     nama: 'Laptop Operasional Lapangan',
@@ -76,6 +77,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Perangkat komputer/laptop',
     lokasiPenyimpanan: 'Ruang Subbagian Umum & Kepegawaian',
     tersedia: true,
+    aksesPeminjaman: 'internal',
   },
   {
     nama: 'Printer Laserjet & Scanner Dokumen Portable',
@@ -86,6 +88,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Printer/perangkat pendukung',
     lokasiPenyimpanan: 'Ruang Pengelolaan Arsip',
     tersedia: true,
+    aksesPeminjaman: 'internal',
   },
   {
     nama: 'Proyektor LCD Epson EB-X500 & Layar Tripod',
@@ -96,6 +99,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Proyektor',
     lokasiPenyimpanan: 'Gudang Perlengkapan Umpeg',
     tersedia: true,
+    aksesPeminjaman: 'keduanya',
   },
   {
     nama: 'Aula / Ruang Rapat Utama Depo Arsip Lantai 2',
@@ -106,6 +110,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Ruang rapat',
     lokasiPenyimpanan: 'Gedung Depo Arsip Jl. K.S. Tubun Lt. 2',
     tersedia: true,
+    aksesPeminjaman: 'keduanya',
   },
   {
     nama: 'Rumah Dinas / Mess Tamu Dinas Perpustakaan & Kearsipan',
@@ -116,6 +121,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Rumah dinas',
     lokasiPenyimpanan: 'Komplek Rumah Dinas Pemko Banjarmasin',
     tersedia: true,
+    aksesPeminjaman: 'internal',
   },
   {
     nama: 'Perangkat Komunikasi Lapangan (HT / Modem & Router Kegiatan)',
@@ -126,6 +132,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Peralatan komunikasi',
     lokasiPenyimpanan: 'Gudang Perlengkapan Umpeg',
     tersedia: true,
+    aksesPeminjaman: 'internal',
   },
   {
     nama: 'Kamera Mirrorless Dokumentasi & Lensa Kit',
@@ -136,6 +143,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Peralatan dokumentasi',
     lokasiPenyimpanan: 'Lemari Arsip Perlengkapan',
     tersedia: true,
+    aksesPeminjaman: 'keduanya',
   },
   {
     nama: 'Mobil Perpustakaan Keliling & Sistem Tata Suara Operasional',
@@ -146,6 +154,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Peralatan operasional',
     lokasiPenyimpanan: 'Pool Armada DISPERSIP',
     tersedia: true,
+    aksesPeminjaman: 'keduanya',
   },
   {
     nama: 'Fasilitas Lainnya (Tenda Kerucut 3x3m, Meja Lipat & Papan Display)',
@@ -156,6 +165,7 @@ export const OFFICIAL_ASSETS_SEED: Omit<AssetItem, 'id'>[] = [
     kategori: 'Fasilitas lainnya',
     lokasiPenyimpanan: 'Gudang Halaman Belakang',
     tersedia: true,
+    aksesPeminjaman: 'keduanya',
   },
 ];
 

@@ -145,19 +145,37 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'nama', 'spesifikasi', 'nibar', 'jumlahTotal', 'kondisiDefault',
-          'kategori', 'lokasiPenyimpanan', 'tersedia', 'createdAt', 'updatedAt'
+          'kategori', 'lokasiPenyimpanan', 'tersedia', 'aksesPeminjaman', 'customFields', 'createdAt', 'updatedAt'
         ]) &&
         isValidNonEmptyStr(data.nama, 2, 200) &&
         isValidStr(data.spesifikasi, 300) &&
-        isValidNonEmptyStr(data.nibar, 2, 80) &&
+        isValidNonEmptyStr(data.nibar, 1, 80) &&
         data.jumlahTotal is number &&
         data.jumlahTotal >= 1 &&
-        data.jumlahTotal <= 100 &&
+        data.jumlahTotal <= 100000 &&
         data.kondisiDefault in ['Baik', 'Kurang Baik'] &&
-        isValidNonEmptyStr(data.kategori, 2, 100) &&
-        isValidNonEmptyStr(data.lokasiPenyimpanan, 2, 200) &&
+        isValidNonEmptyStr(data.kategori, 1, 100) &&
+        isValidNonEmptyStr(data.lokasiPenyimpanan, 1, 200) &&
         data.tersedia is bool &&
+        (!('aksesPeminjaman' in data) || data.aksesPeminjaman in ['internal', 'eksternal', 'keduanya']) &&
+        (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 30)) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssetExcelFormat(data) {
+      return data.keys().hasAll(['fileName', 'sheetName', 'headerRowIndex', 'columns', 'mapping', 'updatedAt']) &&
+        data.keys().hasOnly(['fileName', 'sheetName', 'headerRowIndex', 'columns', 'mapping', 'updatedAt']) &&
+        isValidNonEmptyStr(data.fileName, 1, 200) &&
+        isValidNonEmptyStr(data.sheetName, 1, 120) &&
+        data.headerRowIndex is number &&
+        data.headerRowIndex >= 1 &&
+        data.headerRowIndex <= 100 &&
+        data.columns is list &&
+        data.columns.size() <= 30 &&
+        (data.columns.size() == 0 || (data.columns[0] is string && data.columns[0].size() <= 100)) &&
+        data.mapping is map &&
+        data.mapping.size() <= 15 &&
         data.updatedAt is timestamp;
     }
 
@@ -209,7 +227,7 @@ service cloud.firestore {
         isValidNonEmptyStr(f1.barang.nibarEbmd, 1, 80) &&
         f1.barang.jumlahUnit is number &&
         f1.barang.jumlahUnit >= 1 &&
-        f1.barang.jumlahUnit <= 50 &&
+        f1.barang.jumlahUnit <= 10000 &&
         isValidNonEmptyStr(f1.barang.kondisi, 1, 80) &&
         isValidNonEmptyStr(f1.barang.keperluan, 1, 500) &&
         isValidNonEmptyStr(f1.barang.waktuMulai, 8, 64) &&
@@ -603,9 +621,21 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'nama', 'spesifikasi', 'nibar', 'jumlahTotal', 'kondisiDefault',
-          'kategori', 'lokasiPenyimpanan', 'tersedia', 'updatedAt'
+          'kategori', 'lokasiPenyimpanan', 'tersedia', 'aksesPeminjaman', 'customFields', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(assetId);
+      allow delete: if (isAdmin() || isUserRole('pengurus_barang')) && isValidId(assetId);
+    }
+
+    // Dynamic Excel Schema Configuration (Asset Column Structure)
+    match /app_config/{configId} {
+      allow get: if isActiveUser() && configId == 'asset_excel_format';
+      allow list: if false;
+      allow create, update: if (isAdmin() || isUserRole('pengurus_barang')) &&
+        configId == 'asset_excel_format' &&
+        isValidAssetExcelFormat(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if (isAdmin() || isUserRole('pengurus_barang')) &&
+        configId == 'asset_excel_format';
     }
 
     // Loan Requests (Formulir 1 - 4 Workflow)

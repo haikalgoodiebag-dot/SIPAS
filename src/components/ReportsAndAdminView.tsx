@@ -1,20 +1,215 @@
 import React, { useEffect, useState } from 'react';
-import { PackagePlus, Printer, RefreshCw, Search, Shield, UserPlus, X } from 'lucide-react';
 import {
+  FileSpreadsheet,
+  PackagePlus,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Shield,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  ASSET_BORROW_SCOPE_LABELS,
   BIDANG_OPTIONS,
   formatTanggalSingkat,
   JENIS_FASILITAS_LIST,
+  normalizeAssetBorrowScope,
 } from '../constants/officialData';
 import {
+  clearAssetExcelSchema,
   createAssetAdmin,
+  deleteAssetAdmin,
+  deleteAssetsBatchAdmin,
   fetchAllUsersAdmin,
   provisionOperationalAccountsAdmin,
   toggleAssetAvailabilityAdmin,
+  updateAssetAccessScopeAdmin,
   updateUserAdmin,
 } from '../services/firestoreService';
 import { seedInitialSipasData, seedSampleAssetsOnly } from '../services/seedData';
-import type { AssetItem, AuthUser, LoanRequest, PublicUserOption, UserRole } from '../types';
+import type {
+  AssetBorrowScope,
+  AssetExcelSchemaConfig,
+  AssetItem,
+  AuthUser,
+  LoanRequest,
+  PublicUserOption,
+  UserRole,
+} from '../types';
+import { AssetExcelUploadPanel } from './AssetExcelUploadPanel';
 import { OfficialKopSurat } from './OfficialCrest';
+
+function getExcelDisplayColumns(excelSchema?: AssetExcelSchemaConfig | null): string[] {
+  if (!excelSchema || !Array.isArray(excelSchema.columns)) return [];
+  return excelSchema.columns.filter(
+    (col) => col !== excelSchema.mapping.aksesPeminjaman && col !== excelSchema.mapping.tersedia
+  );
+}
+
+function getExtraUnmappedColumns(excelSchema?: AssetExcelSchemaConfig | null): string[] {
+  if (!excelSchema || !Array.isArray(excelSchema.columns)) return [];
+  const mappedCols = new Set(Object.values(excelSchema.mapping).filter(Boolean));
+  return excelSchema.columns.filter((col) => !mappedCols.has(col));
+}
+
+function getAssetCellValue(asset: AssetItem, col: string, schema: AssetExcelSchemaConfig): string {
+  const customVal = asset.customFields?.[col];
+  if (customVal !== undefined && customVal !== '') return customVal;
+  if (col === schema.mapping.nama) return asset.nama;
+  if (col === schema.mapping.spesifikasi) return asset.spesifikasi || '-';
+  if (col === schema.mapping.nibar) return asset.nibar || '-';
+  if (col === schema.mapping.jumlahTotal) return String(asset.jumlahTotal);
+  if (col === schema.mapping.kondisiDefault) return asset.kondisiDefault;
+  if (col === schema.mapping.kategori) return asset.kategori;
+  if (col === schema.mapping.lokasiPenyimpanan) return asset.lokasiPenyimpanan;
+  return '-';
+}
+
+function buildCustomFieldsForManualAsset(
+  newAsset: {
+    nama: string;
+    spesifikasi: string;
+    nibar: string;
+    jumlahTotal: number;
+    kondisiDefault: 'Baik' | 'Kurang Baik';
+    kategori: string;
+    lokasiPenyimpanan: string;
+    aksesPeminjaman: AssetBorrowScope;
+  },
+  extraFields: Record<string, string>,
+  excelSchema?: AssetExcelSchemaConfig | null
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(extraFields)) {
+    const trimmed = v.trim();
+    if (trimmed) out[k] = trimmed;
+  }
+  if (excelSchema && excelSchema.columns.length > 0) {
+    const { mapping } = excelSchema;
+    if (mapping.nama) out[mapping.nama] = newAsset.nama.trim();
+    if (mapping.spesifikasi && newAsset.spesifikasi.trim()) out[mapping.spesifikasi] = newAsset.spesifikasi.trim();
+    if (mapping.nibar && newAsset.nibar.trim()) out[mapping.nibar] = newAsset.nibar.trim();
+    if (mapping.jumlahTotal) out[mapping.jumlahTotal] = String(newAsset.jumlahTotal);
+    if (mapping.kondisiDefault) out[mapping.kondisiDefault] = newAsset.kondisiDefault;
+    if (mapping.kategori && newAsset.kategori.trim()) out[mapping.kategori] = newAsset.kategori.trim();
+    if (mapping.lokasiPenyimpanan && newAsset.lokasiPenyimpanan.trim()) {
+      out[mapping.lokasiPenyimpanan] = newAsset.lokasiPenyimpanan.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+interface DeleteAssetConfirmModalProps {
+  targets: AssetItem[];
+  deleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+const DeleteAssetConfirmModal: React.FC<DeleteAssetConfirmModalProps> = ({
+  targets,
+  deleting,
+  onCancel,
+  onConfirm,
+}) => {
+  if (targets.length === 0) return null;
+  const isBatch = targets.length > 1;
+  const single = targets[0];
+
+  return (
+    <div
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-asset-modal-title"
+    >
+      <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+              <Trash2 className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 id="delete-asset-modal-title" className="text-sm sm:text-base font-bold text-slate-900">
+                {isBatch ? `Hapus ${targets.length} Data Aset BMD?` : 'Hapus Data Aset BMD?'}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Data aset yang dihapus akan hilang permanen dari daftar inventaris Firestore.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onCancel}
+            className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+            aria-label="Tutup dialog"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 text-xs space-y-1.5 max-h-48 overflow-y-auto">
+          {isBatch ? (
+            <ul className="space-y-1.5">
+              {targets.slice(0, 8).map((item) => (
+                <li key={item.id} className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 truncate">{item.nama}</span>
+                  <span className="font-mono text-[11px] text-slate-500 shrink-0">{item.nibar}</span>
+                </li>
+              ))}
+              {targets.length > 8 && (
+                <li className="text-[11px] text-slate-500 italic">
+                  ...dan {targets.length - 8} aset lainnya.
+                </li>
+              )}
+            </ul>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-slate-500 shrink-0">Nama Aset</span>
+                <span className="font-semibold text-slate-900 text-right">{single.nama}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">NIBAR e-BMD</span>
+                <span className="font-mono text-slate-800">{single.nibar}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Kategori / Stok</span>
+                <span className="text-slate-800">
+                  {single.kategori} &middot; {single.jumlahTotal} unit
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onCancel}
+            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{deleting ? 'Menghapus...' : isBatch ? `Ya, Hapus ${targets.length} Aset` : 'Ya, Hapus Aset'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface ReportsViewProps {
   requests: LoanRequest[];
@@ -224,10 +419,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ requests, onSelectRequ
 interface AssetsCatalogViewProps {
   user: AuthUser;
   assets: AssetItem[];
+  excelSchema?: AssetExcelSchemaConfig | null;
   onAssetsChanged: () => void;
 }
 
-export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, assets, onAssetsChanged }) => {
+export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({
+  user,
+  assets,
+  excelSchema,
+  onAssetsChanged,
+}) => {
   const canManageAssets =
     user.role === 'admin' || user.trueRole === 'admin' || user.role === 'pengurus_barang';
   const [seedingSample, setSeedingSample] = useState(false);
@@ -236,6 +437,14 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
   const [err, setErr] = useState('');
   const [assetSearch, setAssetSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [scopeFilter, setScopeFilter] = useState<'ALL' | AssetBorrowScope>('ALL');
+  const [updatingScopeId, setUpdatingScopeId] = useState<string | null>(null);
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<AssetItem[]>([]);
+  const [deletingAssets, setDeletingAssets] = useState(false);
+  const [viewExcelColumns, setViewExcelColumns] = useState(true);
+  const [resettingFormat, setResettingFormat] = useState(false);
+  const [newCustomFields, setNewCustomFields] = useState<Record<string, string>>({});
   const [newAsset, setNewAsset] = useState({
     nama: '',
     spesifikasi: '',
@@ -244,7 +453,19 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
     kondisiDefault: 'Baik' as 'Baik' | 'Kurang Baik',
     kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
     lokasiPenyimpanan: 'Gedung Depo Arsip',
+    aksesPeminjaman: 'keduanya' as AssetBorrowScope,
   });
+
+  useEffect(() => {
+    const validIds = new Set(assets.map((a) => a.id));
+    setSelectedAssetIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [assets]);
+
+  useEffect(() => {
+    if (excelSchema && excelSchema.columns.length > 0) {
+      setViewExcelColumns(true);
+    }
+  }, [excelSchema?.fileName, excelSchema?.sheetName, excelSchema?.columns.length]);
 
   const handleLoadSampleAssets = async () => {
     setErr('');
@@ -276,28 +497,124 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
     }
   };
 
+  const handleChangeAssetScope = async (asset: AssetItem, nextScope: AssetBorrowScope) => {
+    setErr('');
+    setMsg('');
+    setUpdatingScopeId(asset.id);
+    try {
+      await updateAssetAccessScopeAdmin(asset.id, nextScope);
+      setMsg(`Akses peminjaman "${asset.nama}" diubah menjadi ${ASSET_BORROW_SCOPE_LABELS[nextScope]}.`);
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal memperbarui akses peminjaman aset.');
+    } finally {
+      setUpdatingScopeId(null);
+    }
+  };
+
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     setMsg('');
     setSubmittingAsset(true);
     try {
-      await createAssetAdmin(newAsset);
+      const customFields = buildCustomFieldsForManualAsset(newAsset, newCustomFields, excelSchema);
+      await createAssetAdmin({
+        ...newAsset,
+        ...(customFields ? { customFields } : {}),
+      });
       setNewAsset({
         nama: '',
         spesifikasi: '',
         nibar: '',
         jumlahTotal: 1,
         kondisiDefault: 'Baik',
-        kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
+        kategori: mergedCategoryOptions[0] || JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
         lokasiPenyimpanan: 'Gedung Depo Arsip',
+        aksesPeminjaman: 'keduanya',
       });
+      setNewCustomFields({});
       setMsg('Aset BMD baru berhasil ditambahkan ke inventaris Firestore.');
       onAssetsChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal menambahkan aset baru.');
     } finally {
       setSubmittingAsset(false);
+    }
+  };
+
+  const handleResetExcelSchema = async () => {
+    setErr('');
+    setMsg('');
+    setResettingFormat(true);
+    try {
+      await clearAssetExcelSchema();
+      setMsg('Format tampilan tabel aset dikembalikan ke format bawaan aplikasi.');
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal mereset format tabel Excel.');
+    } finally {
+      setResettingFormat(false);
+    }
+  };
+
+  const handleConfirmDeleteAssets = async () => {
+    if (deleteTargets.length === 0) return;
+    setErr('');
+    setMsg('');
+    setDeletingAssets(true);
+    try {
+      if (deleteTargets.length === 1) {
+        const target = deleteTargets[0];
+        await deleteAssetAdmin(target.id);
+        setSelectedAssetIds((prev) => prev.filter((id) => id !== target.id));
+        setMsg(`Aset "${target.nama}" berhasil dihapus dari inventaris Firestore.`);
+      } else {
+        const ids = deleteTargets.map((t) => t.id);
+        const count = await deleteAssetsBatchAdmin(ids);
+        const removedSet = new Set(ids);
+        setSelectedAssetIds((prev) => prev.filter((id) => !removedSet.has(id)));
+        setMsg(`${count} data aset BMD berhasil dihapus dari inventaris Firestore.`);
+      }
+      setDeleteTargets([]);
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal menghapus data aset dari Firestore.');
+      setDeleteTargets([]);
+    } finally {
+      setDeletingAssets(false);
+    }
+  };
+
+  const mergedCategoryOptions = Array.from(
+    new Set([...assets.map((a) => a.kategori).filter(Boolean), ...JENIS_FASILITAS_LIST])
+  );
+  const dynamicExcelCols = getExcelDisplayColumns(excelSchema);
+  const useDynamicExcelCols = Boolean(excelSchema && dynamicExcelCols.length > 0 && viewExcelColumns);
+  const extraManualCols = getExtraUnmappedColumns(excelSchema);
+
+  const qSearch = assetSearch.trim().toLowerCase();
+  const filteredCatalogAssets = assets.filter((a) => {
+    const scope = normalizeAssetBorrowScope(a.aksesPeminjaman);
+    if (scopeFilter !== 'ALL' && scope !== scopeFilter) return false;
+    if (categoryFilter !== 'ALL' && a.kategori !== categoryFilter) return false;
+    if (!qSearch) return true;
+    const customBlob = Object.values(a.customFields || {}).join(' ');
+    return `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan} ${customBlob}`
+      .toLowerCase()
+      .includes(qSearch);
+  });
+
+  const allVisibleSelected =
+    filteredCatalogAssets.length > 0 && filteredCatalogAssets.every((a) => selectedAssetIds.includes(a.id));
+
+  const toggleSelectVisibleCatalogAssets = () => {
+    if (allVisibleSelected) {
+      const visibleIds = new Set(filteredCatalogAssets.map((a) => a.id));
+      setSelectedAssetIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      const merged = new Set([...selectedAssetIds, ...filteredCatalogAssets.map((a) => a.id)]);
+      setSelectedAssetIds(Array.from(merged));
     }
   };
 
@@ -331,15 +648,59 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
       {err && <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">{err}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
+        {canManageAssets && (
+          <AssetExcelUploadPanel
+            assets={assets}
+            excelSchema={excelSchema}
+            onImported={(summaryMsg) => {
+              setMsg(summaryMsg);
+              onAssetsChanged();
+            }}
+            onError={(errorMsg) => setErr(errorMsg)}
+          />
+        )}
+
+        {excelSchema && excelSchema.columns.length > 0 && (
+          <div className="bg-blue-50/70 border border-blue-200 rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-[#0F294A]">
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>
+                Format tabel mengikuti Excel: <strong>{excelSchema.fileName}</strong> (Sheet{' '}
+                <strong>{excelSchema.sheetName}</strong>, {excelSchema.columns.length} kolom)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setViewExcelColumns((prev) => !prev)}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-blue-300 text-[#0F294A] hover:bg-blue-100 rounded cursor-pointer"
+              >
+                {viewExcelColumns ? 'Lihat Mode Ringkas' : `Lihat Kolom Excel (${dynamicExcelCols.length})`}
+              </button>
+              {canManageAssets && (
+                <button
+                  type="button"
+                  disabled={resettingFormat}
+                  onClick={() => void handleResetExcelSchema()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded cursor-pointer disabled:opacity-60"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{resettingFormat ? 'Mereset...' : 'Reset Format Default'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {assets.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="relative sm:col-span-8">
+            <div className="relative sm:col-span-5">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={assetSearch}
                 onChange={(e) => setAssetSearch(e.target.value)}
-                placeholder="Cari nama aset, spesifikasi, NIBAR, atau lokasi penyimpanan..."
+                placeholder="Cari nama aset, spesifikasi, NIBAR, atau lokasi..."
                 className="w-full pl-9 pr-8 py-2 text-xs bg-white border border-slate-300 rounded-md"
               />
               {assetSearch && (
@@ -355,8 +716,22 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
             </div>
             <div className="sm:col-span-4">
               <select
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as 'ALL' | AssetBorrowScope)}
+                aria-label="Filter akses peminjaman aset"
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+              >
+                <option value="ALL">Semua Akses Peminjaman</option>
+                <option value="internal">Khusus Internal Instansi</option>
+                <option value="eksternal">Khusus Luar Instansi</option>
+                <option value="keduanya">Internal &amp; Luar Instansi</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Filter kategori aset"
                 className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
               >
                 <option value="ALL">Semua Kategori</option>
@@ -370,85 +745,211 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
           </div>
         )}
 
+        {canManageAssets && selectedAssetIds.length > 0 && (
+          <div className="bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-red-900">
+              {selectedAssetIds.length} aset dipilih untuk tindakan massal.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedAssetIds([])}
+                className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer"
+              >
+                Batal Pilih
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targets = assets.filter((a) => selectedAssetIds.includes(a.id));
+                  if (targets.length > 0) setDeleteTargets(targets);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Terpilih ({selectedAssetIds.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto border border-slate-200 rounded-md">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                <th className="py-2.5 px-3 font-semibold">Nama &amp; Spesifikasi Aset</th>
-                <th className="py-2.5 px-3 font-semibold">NIBAR e-BMD</th>
-                <th className="py-2.5 px-3 font-semibold">Stok</th>
-                <th className="py-2.5 px-3 font-semibold">Kondisi</th>
-                <th className="py-2.5 px-3 font-semibold">Lokasi Penyimpanan</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Status</th>
+                {canManageAssets && (
+                  <th className="py-2.5 px-3 w-9 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectVisibleCatalogAssets}
+                      aria-label="Pilih semua aset yang ditampilkan"
+                      className="rounded border-slate-300 cursor-pointer"
+                    />
+                  </th>
+                )}
+                {useDynamicExcelCols ? (
+                  dynamicExcelCols.map((col) => (
+                    <th key={col} className="py-2.5 px-3 font-semibold whitespace-nowrap">
+                      {col}
+                    </th>
+                  ))
+                ) : (
+                  <>
+                    <th className="py-2.5 px-3 font-semibold">Nama &amp; Spesifikasi Aset</th>
+                    <th className="py-2.5 px-3 font-semibold">NIBAR e-BMD</th>
+                    <th className="py-2.5 px-3 font-semibold">Stok</th>
+                    <th className="py-2.5 px-3 font-semibold">Lokasi Penyimpanan</th>
+                  </>
+                )}
+                <th className="py-2.5 px-3 font-semibold">Akses Peminjaman</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Status &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {assets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                  <td
+                    colSpan={(useDynamicExcelCols ? dynamicExcelCols.length : 4) + (canManageAssets ? 3 : 2)}
+                    className="py-8 text-center text-slate-500"
+                  >
                     Belum ada data aset di Firestore. Klik tombol{' '}
-                    <strong>&ldquo;Muat 10 Contoh Data Aset BMD (Percobaan)&rdquo;</strong> di atas untuk mengisi
-                    inventaris contoh.
+                    <strong>&ldquo;Muat 10 Contoh Data Aset BMD (Percobaan)&rdquo;</strong> atau unggah file Excel di
+                    atas.
                   </td>
                 </tr>
-              ) : (() => {
-                const q = assetSearch.trim().toLowerCase();
-                const filteredAssets = assets.filter((a) => {
-                  if (categoryFilter !== 'ALL' && a.kategori !== categoryFilter) return false;
-                  if (!q) return true;
-                  return `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan}`
-                    .toLowerCase()
-                    .includes(q);
-                });
-                if (filteredAssets.length === 0) {
+              ) : filteredCatalogAssets.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={(useDynamicExcelCols ? dynamicExcelCols.length : 4) + (canManageAssets ? 3 : 2)}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    Tidak ada aset yang sesuai dengan filter atau pencarian.
+                  </td>
+                </tr>
+              ) : (
+                filteredCatalogAssets.map((a) => {
+                  const scope = normalizeAssetBorrowScope(a.aksesPeminjaman);
+                  const isChecked = selectedAssetIds.includes(a.id);
                   return (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500">
-                        Tidak ada aset yang sesuai dengan pencarian &ldquo;{assetSearch}&rdquo;.
+                    <tr key={a.id} className={isChecked ? 'bg-red-50/40' : 'hover:bg-slate-50/70'}>
+                      {canManageAssets && (
+                        <td className="py-2.5 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() =>
+                              setSelectedAssetIds((prev) =>
+                                prev.includes(a.id) ? prev.filter((id) => id !== a.id) : [...prev, a.id]
+                              )
+                            }
+                            aria-label={`Pilih aset ${a.nama}`}
+                            className="rounded border-slate-300 cursor-pointer"
+                          />
+                        </td>
+                      )}
+                      {useDynamicExcelCols && excelSchema ? (
+                        dynamicExcelCols.map((col, colIdx) => {
+                          const isNameCol = col === excelSchema.mapping.nama || (!excelSchema.mapping.nama && colIdx === 0);
+                          const isCodeCol = col === excelSchema.mapping.nibar;
+                          const isQtyCol = col === excelSchema.mapping.jumlahTotal;
+                          return (
+                            <td
+                              key={col}
+                              className={`py-2.5 px-3 ${
+                                isNameCol
+                                  ? 'font-semibold text-slate-900 min-w-[180px]'
+                                  : isCodeCol
+                                    ? 'font-mono text-slate-700 whitespace-nowrap'
+                                    : isQtyCol
+                                      ? 'tabular-nums whitespace-nowrap'
+                                      : 'text-slate-700 max-w-[240px]'
+                              }`}
+                            >
+                              {getAssetCellValue(a, col, excelSchema)}
+                            </td>
+                          );
+                        })
+                      ) : (
+                        <>
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-slate-900">{a.nama}</div>
+                            <div className="text-slate-500">
+                              [{a.kategori}]{a.spesifikasi ? ` ${a.spesifikasi}` : ''} ({a.kondisiDefault})
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
+                          <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
+                          <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
+                        </>
+                      )}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {canManageAssets ? (
+                          <select
+                            value={scope}
+                            disabled={updatingScopeId === a.id}
+                            aria-label={`Ubah akses peminjaman ${a.nama}`}
+                            onChange={(e) => void handleChangeAssetScope(a, e.target.value as AssetBorrowScope)}
+                            className="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded disabled:opacity-60"
+                          >
+                            <option value="internal">Internal Instansi</option>
+                            <option value="eksternal">Luar Instansi</option>
+                            <option value="keduanya">Internal &amp; Luar Instansi</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded ${
+                              scope === 'internal'
+                                ? 'bg-slate-100 text-slate-800'
+                                : scope === 'eksternal'
+                                  ? 'bg-blue-50 text-blue-800'
+                                  : 'bg-emerald-50 text-emerald-800'
+                            }`}
+                          >
+                            {ASSET_BORROW_SCOPE_LABELS[scope]}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {canManageAssets ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleAsset(a)}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                                a.tersedia
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                  : 'bg-red-50 text-red-700 border border-red-200'
+                              }`}
+                            >
+                              {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargets([a])}
+                              title={`Hapus aset ${a.nama}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-600 hover:text-white border border-red-200 rounded transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Hapus</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span
+                            className={`inline-block px-2.5 py-1 text-xs font-semibold rounded ${
+                              a.tersedia
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-red-50 text-red-700 border border-red-200'
+                            }`}
+                          >
+                            {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
-                }
-                return filteredAssets.map((a) => (
-                  <tr key={a.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">{a.nama}</div>
-                      <div className="text-slate-500">
-                        [{a.kategori}] {a.spesifikasi}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
-                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">{a.kondisiDefault}</td>
-                    <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      {canManageAssets ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleAsset(a)}
-                          className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
-                            a.tersedia
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : 'bg-red-50 text-red-700 border border-red-200'
-                          }`}
-                        >
-                          {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
-                        </button>
-                      ) : (
-                        <span
-                          className={`inline-block px-2.5 py-1 text-xs font-semibold rounded ${
-                            a.tersedia
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : 'bg-red-50 text-red-700 border border-red-200'
-                          }`}
-                        >
-                          {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ));
-              })()}
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -463,50 +964,53 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
               <input
                 type="text"
                 required
-                placeholder="Nama Aset / Fasilitas"
+                placeholder={excelSchema?.mapping.nama || 'Nama Aset / Fasilitas'}
                 value={newAsset.nama}
                 onChange={(e) => setNewAsset({ ...newAsset, nama: e.target.value })}
                 className="px-3 py-2 bg-white border border-slate-300 rounded"
               />
               <input
                 type="text"
-                required
-                placeholder="Spesifikasi Ringkas"
+                placeholder={excelSchema?.mapping.spesifikasi || 'Spesifikasi / Merk (opsional)'}
                 value={newAsset.spesifikasi}
                 onChange={(e) => setNewAsset({ ...newAsset, spesifikasi: e.target.value })}
                 className="px-3 py-2 bg-white border border-slate-300 rounded"
               />
               <input
                 type="text"
-                required
-                placeholder="NIBAR e-BMD"
+                placeholder={excelSchema?.mapping.nibar || 'NIBAR / Kode Barang (isi "-" jika kosong)'}
                 value={newAsset.nibar}
                 onChange={(e) => setNewAsset({ ...newAsset, nibar: e.target.value })}
                 className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
               />
-              <select
-                value={newAsset.kategori}
-                onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
-                className="px-3 py-2 bg-white border border-slate-300 rounded"
-              >
-                {JENIS_FASILITAS_LIST.map((kat) => (
-                  <option key={kat} value={kat}>
-                    {kat}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <input
+                  type="text"
+                  list="catalog-kategori-options"
+                  placeholder={excelSchema?.mapping.kategori || 'Kategori Aset'}
+                  value={newAsset.kategori}
+                  onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded"
+                />
+                <datalist id="catalog-kategori-options">
+                  {mergedCategoryOptions.map((kat) => (
+                    <option key={kat} value={kat} />
+                  ))}
+                </datalist>
+              </div>
               <input
                 type="number"
                 min={1}
+                max={100000}
                 required
-                placeholder="Jumlah Total"
+                placeholder={excelSchema?.mapping.jumlahTotal || 'Jumlah Total'}
                 value={newAsset.jumlahTotal}
                 onChange={(e) => setNewAsset({ ...newAsset, jumlahTotal: Math.max(1, Number(e.target.value || 1)) })}
                 className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
               />
               <input
                 type="text"
-                placeholder="Lokasi Penyimpanan"
+                placeholder={excelSchema?.mapping.lokasiPenyimpanan || 'Lokasi Penyimpanan'}
                 value={newAsset.lokasiPenyimpanan}
                 onChange={(e) => setNewAsset({ ...newAsset, lokasiPenyimpanan: e.target.value })}
                 className="px-3 py-2 bg-white border border-slate-300 rounded"
@@ -519,6 +1023,26 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
                 <option value="Baik">Kondisi: Baik</option>
                 <option value="Kurang Baik">Kondisi: Kurang Baik</option>
               </select>
+              <select
+                value={newAsset.aksesPeminjaman}
+                onChange={(e) => setNewAsset({ ...newAsset, aksesPeminjaman: e.target.value as AssetBorrowScope })}
+                aria-label="Akses Peminjaman Aset"
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              >
+                <option value="internal">Akses: Internal Instansi</option>
+                <option value="eksternal">Akses: Luar Instansi</option>
+                <option value="keduanya">Akses: Internal &amp; Luar Instansi</option>
+              </select>
+              {extraManualCols.map((col) => (
+                <input
+                  key={col}
+                  type="text"
+                  placeholder={`${col} (opsional)`}
+                  value={newCustomFields[col] || ''}
+                  onChange={(e) => setNewCustomFields((prev) => ({ ...prev, [col]: e.target.value }))}
+                  className="px-3 py-2 bg-white border border-slate-300 rounded"
+                />
+              ))}
             </div>
             <div className="flex justify-end">
               <button
@@ -532,6 +1056,13 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
           </form>
         )}
       </div>
+
+      <DeleteAssetConfirmModal
+        targets={deleteTargets}
+        deleting={deletingAssets}
+        onCancel={() => !deletingAssets && setDeleteTargets([])}
+        onConfirm={() => void handleConfirmDeleteAssets()}
+      />
     </div>
   );
 };
@@ -539,6 +1070,7 @@ export const AssetsCatalogView: React.FC<AssetsCatalogViewProps> = ({ user, asse
 interface AdminPanelViewProps {
   user: AuthUser;
   assets: AssetItem[];
+  excelSchema?: AssetExcelSchemaConfig | null;
   onAssetsChanged: () => void;
   onDemoReset: () => void;
   onCurrentUserUpdated?: () => void | Promise<void>;
@@ -553,6 +1085,7 @@ const ALL_UNIT_OPTIONS = [
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   user,
   assets,
+  excelSchema,
   onAssetsChanged,
   onDemoReset,
   onCurrentUserUpdated,
@@ -572,6 +1105,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [jabatanDrafts, setJabatanDrafts] = useState<Record<string, string>>({});
   const [nipDrafts, setNipDrafts] = useState<Record<string, string>>({});
 
+  const [adminScopeFilter, setAdminScopeFilter] = useState<'ALL' | AssetBorrowScope>('ALL');
+  const [updatingAdminScopeId, setUpdatingAdminScopeId] = useState<string | null>(null);
+  const [selectedAdminAssetIds, setSelectedAdminAssetIds] = useState<string[]>([]);
+  const [adminDeleteTargets, setAdminDeleteTargets] = useState<AssetItem[]>([]);
+  const [deletingAdminAssets, setDeletingAdminAssets] = useState(false);
+  const [viewAdminExcelCols, setViewAdminExcelCols] = useState(true);
+  const [resettingAdminFormat, setResettingAdminFormat] = useState(false);
+  const [newAdminCustomFields, setNewAdminCustomFields] = useState<Record<string, string>>({});
   const [newAsset, setNewAsset] = useState({
     nama: '',
     spesifikasi: '',
@@ -580,7 +1121,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     kondisiDefault: 'Baik' as 'Baik' | 'Kurang Baik',
     kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
     lokasiPenyimpanan: 'Gedung Depo Arsip',
+    aksesPeminjaman: 'keduanya' as AssetBorrowScope,
   });
+
+  useEffect(() => {
+    const validIds = new Set(assets.map((a) => a.id));
+    setSelectedAdminAssetIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [assets]);
+
+  useEffect(() => {
+    if (excelSchema && excelSchema.columns.length > 0) {
+      setViewAdminExcelCols(true);
+    }
+  }, [excelSchema?.fileName, excelSchema?.sheetName, excelSchema?.columns.length]);
 
   const loadUsers = async () => {
     setLoadingUsers(true);
@@ -657,21 +1210,49 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   };
 
+  const adminMergedCategoryOptions = Array.from(
+    new Set([...assets.map((a) => a.kategori).filter(Boolean), ...JENIS_FASILITAS_LIST])
+  );
+  const adminDynamicExcelCols = getExcelDisplayColumns(excelSchema);
+  const useAdminDynamicExcelCols = Boolean(excelSchema && adminDynamicExcelCols.length > 0 && viewAdminExcelCols);
+  const adminExtraManualCols = getExtraUnmappedColumns(excelSchema);
+
+  const handleResetAdminExcelSchema = async () => {
+    setErr('');
+    setMsg('');
+    setResettingAdminFormat(true);
+    try {
+      await clearAssetExcelSchema();
+      setMsg('Format tampilan tabel aset dikembalikan ke format bawaan aplikasi.');
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal mereset format tabel Excel.');
+    } finally {
+      setResettingAdminFormat(false);
+    }
+  };
+
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     setMsg('');
     try {
-      await createAssetAdmin(newAsset);
+      const customFields = buildCustomFieldsForManualAsset(newAsset, newAdminCustomFields, excelSchema);
+      await createAssetAdmin({
+        ...newAsset,
+        ...(customFields ? { customFields } : {}),
+      });
       setNewAsset({
         nama: '',
         spesifikasi: '',
         nibar: '',
         jumlahTotal: 1,
         kondisiDefault: 'Baik',
-        kategori: JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
+        kategori: adminMergedCategoryOptions[0] || JENIS_FASILITAS_LIST[0] || 'Fasilitas lainnya',
         lokasiPenyimpanan: 'Gedung Depo Arsip',
+        aksesPeminjaman: 'keduanya',
       });
+      setNewAdminCustomFields({});
       setMsg('Aset BMD baru berhasil ditambahkan ke Firestore.');
       onAssetsChanged();
     } catch (e) {
@@ -686,6 +1267,66 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       onAssetsChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal memperbarui status aset.');
+    }
+  };
+
+  const handleChangeAdminAssetScope = async (asset: AssetItem, nextScope: AssetBorrowScope) => {
+    setErr('');
+    setMsg('');
+    setUpdatingAdminScopeId(asset.id);
+    try {
+      await updateAssetAccessScopeAdmin(asset.id, nextScope);
+      setMsg(`Akses peminjaman "${asset.nama}" diubah menjadi ${ASSET_BORROW_SCOPE_LABELS[nextScope]}.`);
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal memperbarui akses peminjaman aset.');
+    } finally {
+      setUpdatingAdminScopeId(null);
+    }
+  };
+
+  const handleConfirmAdminDeleteAssets = async () => {
+    if (adminDeleteTargets.length === 0) return;
+    setErr('');
+    setMsg('');
+    setDeletingAdminAssets(true);
+    try {
+      if (adminDeleteTargets.length === 1) {
+        const target = adminDeleteTargets[0];
+        await deleteAssetAdmin(target.id);
+        setSelectedAdminAssetIds((prev) => prev.filter((id) => id !== target.id));
+        setMsg(`Aset "${target.nama}" berhasil dihapus dari Firestore.`);
+      } else {
+        const ids = adminDeleteTargets.map((t) => t.id);
+        const count = await deleteAssetsBatchAdmin(ids);
+        const removedSet = new Set(ids);
+        setSelectedAdminAssetIds((prev) => prev.filter((id) => !removedSet.has(id)));
+        setMsg(`${count} data aset BMD berhasil dihapus dari Firestore.`);
+      }
+      setAdminDeleteTargets([]);
+      onAssetsChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Gagal menghapus data aset dari Firestore.');
+      setAdminDeleteTargets([]);
+    } finally {
+      setDeletingAdminAssets(false);
+    }
+  };
+
+  const visibleAdminAssets = assets.filter((a) =>
+    adminScopeFilter === 'ALL' ? true : normalizeAssetBorrowScope(a.aksesPeminjaman) === adminScopeFilter
+  );
+
+  const allAdminVisibleSelected =
+    visibleAdminAssets.length > 0 && visibleAdminAssets.every((a) => selectedAdminAssetIds.includes(a.id));
+
+  const toggleSelectAdminVisibleAssets = () => {
+    if (allAdminVisibleSelected) {
+      const visibleIds = new Set(visibleAdminAssets.map((a) => a.id));
+      setSelectedAdminAssetIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      const merged = new Set([...selectedAdminAssetIds, ...visibleAdminAssets.map((a) => a.id)]);
+      setSelectedAdminAssetIds(Array.from(merged));
     }
   };
 
@@ -978,77 +1619,247 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-[#0F294A]">Daftar Aset &amp; Fasilitas Kantor BMD ({assets.length} Item)</h3>
-          {assets.length < 10 && (
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={async () => {
-                setErr('');
-                setMsg('');
-                setSeeding(true);
-                try {
-                  const added = await seedSampleAssetsOnly(assets);
-                  setMsg(`${added} contoh aset BMD berhasil dimuat ke Firestore.`);
-                  onAssetsChanged();
-                } catch (e) {
-                  setErr(e instanceof Error ? e.message : 'Gagal memuat contoh aset BMD.');
-                } finally {
-                  setSeeding(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md cursor-pointer disabled:opacity-60"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={adminScopeFilter}
+              onChange={(e) => setAdminScopeFilter(e.target.value as 'ALL' | AssetBorrowScope)}
+              aria-label="Filter akses peminjaman aset admin"
+              className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Muat 10 Contoh Data Aset</span>
-            </button>
-          )}
+              <option value="ALL">Semua Akses Peminjaman</option>
+              <option value="internal">Khusus Internal Instansi</option>
+              <option value="eksternal">Khusus Luar Instansi</option>
+              <option value="keduanya">Internal &amp; Luar Instansi</option>
+            </select>
+            {assets.length < 10 && (
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={async () => {
+                  setErr('');
+                  setMsg('');
+                  setSeeding(true);
+                  try {
+                    const added = await seedSampleAssetsOnly(assets);
+                    setMsg(`${added} contoh aset BMD berhasil dimuat ke Firestore.`);
+                    onAssetsChanged();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Gagal memuat contoh aset BMD.');
+                  } finally {
+                    setSeeding(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Muat 10 Contoh Data Aset</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        <AssetExcelUploadPanel
+          assets={assets}
+          excelSchema={excelSchema}
+          onImported={(summaryMsg) => {
+            setMsg(summaryMsg);
+            onAssetsChanged();
+          }}
+          onError={(errorMsg) => setErr(errorMsg)}
+        />
+
+        {excelSchema && excelSchema.columns.length > 0 && (
+          <div className="bg-blue-50/70 border border-blue-200 rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-[#0F294A]">
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>
+                Format tabel mengikuti Excel: <strong>{excelSchema.fileName}</strong> (Sheet{' '}
+                <strong>{excelSchema.sheetName}</strong>, {excelSchema.columns.length} kolom)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setViewAdminExcelCols((prev) => !prev)}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-blue-300 text-[#0F294A] hover:bg-blue-100 rounded cursor-pointer"
+              >
+                {viewAdminExcelCols ? 'Lihat Mode Ringkas' : `Lihat Kolom Excel (${adminDynamicExcelCols.length})`}
+              </button>
+              <button
+                type="button"
+                disabled={resettingAdminFormat}
+                onClick={() => void handleResetAdminExcelSchema()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded cursor-pointer disabled:opacity-60"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{resettingAdminFormat ? 'Mereset...' : 'Reset Format Default'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedAdminAssetIds.length > 0 && (
+          <div className="bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-red-900">
+              {selectedAdminAssetIds.length} aset dipilih untuk dihapus.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedAdminAssetIds([])}
+                className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer"
+              >
+                Batal Pilih
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targets = assets.filter((a) => selectedAdminAssetIds.includes(a.id));
+                  if (targets.length > 0) setAdminDeleteTargets(targets);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Terpilih ({selectedAdminAssetIds.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto border border-slate-200 rounded-md">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                <th className="py-2.5 px-3 font-semibold">Nama &amp; Spesifikasi</th>
-                <th className="py-2.5 px-3 font-semibold">NIBAR e-BMD</th>
-                <th className="py-2.5 px-3 font-semibold">Stok</th>
-                <th className="py-2.5 px-3 font-semibold">Lokasi Simpan</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Ketersediaan</th>
+                <th className="py-2.5 px-3 w-9 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allAdminVisibleSelected}
+                    onChange={toggleSelectAdminVisibleAssets}
+                    aria-label="Pilih semua aset yang ditampilkan"
+                    className="rounded border-slate-300 cursor-pointer"
+                  />
+                </th>
+                {useAdminDynamicExcelCols ? (
+                  adminDynamicExcelCols.map((col) => (
+                    <th key={col} className="py-2.5 px-3 font-semibold whitespace-nowrap">
+                      {col}
+                    </th>
+                  ))
+                ) : (
+                  <>
+                    <th className="py-2.5 px-3 font-semibold">Nama &amp; Spesifikasi</th>
+                    <th className="py-2.5 px-3 font-semibold">NIBAR e-BMD</th>
+                    <th className="py-2.5 px-3 font-semibold">Stok</th>
+                    <th className="py-2.5 px-3 font-semibold">Lokasi Simpan</th>
+                  </>
+                )}
+                <th className="py-2.5 px-3 font-semibold">Akses Peminjaman</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Ketersediaan &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {assets.length === 0 ? (
+              {visibleAdminAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-500">
-                    Belum ada aset BMD di Firestore. Klik "Muat / Reset Data Awal" atau tambahkan aset baru di bawah.
+                  <td colSpan={(useAdminDynamicExcelCols ? adminDynamicExcelCols.length : 4) + 3} className="py-6 text-center text-slate-500">
+                    {assets.length === 0
+                      ? 'Belum ada aset BMD di Firestore. Unggah file Excel di atas atau tambahkan aset baru di bawah.'
+                      : 'Tidak ada aset pada filter akses peminjaman yang dipilih.'}
                   </td>
                 </tr>
               ) : (
-                assets.map((a) => (
-                  <tr key={a.id}>
-                    <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">{a.nama}</div>
-                      <div className="text-slate-500">
-                        [{a.kategori}] {a.spesifikasi}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
-                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
-                    <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleAsset(a)}
-                        className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
-                          a.tersedia
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-red-50 text-red-700 border border-red-200'
-                        }`}
-                      >
-                        {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                visibleAdminAssets.map((a) => {
+                  const scope = normalizeAssetBorrowScope(a.aksesPeminjaman);
+                  const isChecked = selectedAdminAssetIds.includes(a.id);
+                  return (
+                    <tr key={a.id} className={isChecked ? 'bg-red-50/40' : ''}>
+                      <td className="py-2.5 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() =>
+                            setSelectedAdminAssetIds((prev) =>
+                              prev.includes(a.id) ? prev.filter((id) => id !== a.id) : [...prev, a.id]
+                            )
+                          }
+                          aria-label={`Pilih aset ${a.nama}`}
+                          className="rounded border-slate-300 cursor-pointer"
+                        />
+                      </td>
+                      {useAdminDynamicExcelCols && excelSchema ? (
+                        adminDynamicExcelCols.map((col, colIdx) => {
+                          const isNameCol = col === excelSchema.mapping.nama || (!excelSchema.mapping.nama && colIdx === 0);
+                          const isCodeCol = col === excelSchema.mapping.nibar;
+                          const isQtyCol = col === excelSchema.mapping.jumlahTotal;
+                          return (
+                            <td
+                              key={col}
+                              className={`py-2.5 px-3 ${
+                                isNameCol
+                                  ? 'font-semibold text-slate-900 min-w-[180px]'
+                                  : isCodeCol
+                                    ? 'font-mono text-slate-700 whitespace-nowrap'
+                                    : isQtyCol
+                                      ? 'tabular-nums whitespace-nowrap'
+                                      : 'text-slate-700 max-w-[240px]'
+                              }`}
+                            >
+                              {getAssetCellValue(a, col, excelSchema)}
+                            </td>
+                          );
+                        })
+                      ) : (
+                        <>
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-slate-900">{a.nama}</div>
+                            <div className="text-slate-500">
+                              [{a.kategori}]{a.spesifikasi ? ` ${a.spesifikasi}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">{a.nibar}</td>
+                          <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{a.jumlahTotal} unit</td>
+                          <td className="py-2.5 px-3 text-slate-700">{a.lokasiPenyimpanan}</td>
+                        </>
+                      )}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <select
+                          value={scope}
+                          disabled={updatingAdminScopeId === a.id}
+                          aria-label={`Ubah akses peminjaman ${a.nama}`}
+                          onChange={(e) => void handleChangeAdminAssetScope(a, e.target.value as AssetBorrowScope)}
+                          className="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded disabled:opacity-60"
+                        >
+                          <option value="internal">Internal Instansi</option>
+                          <option value="eksternal">Luar Instansi</option>
+                          <option value="keduanya">Internal &amp; Luar Instansi</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleAsset(a)}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                              a.tersedia
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-red-50 text-red-700 border border-red-200'
+                            }`}
+                          >
+                            {a.tersedia ? 'Tersedia' : 'Nonaktif / Perbaikan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAdminDeleteTargets([a])}
+                            title={`Hapus aset ${a.nama}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-600 hover:text-white border border-red-200 rounded transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1063,50 +1874,53 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             <input
               type="text"
               required
-              placeholder="Nama Aset / Fasilitas"
+              placeholder={excelSchema?.mapping.nama || 'Nama Aset / Fasilitas'}
               value={newAsset.nama}
               onChange={(e) => setNewAsset({ ...newAsset, nama: e.target.value })}
               className="px-3 py-2 bg-white border border-slate-300 rounded"
             />
             <input
               type="text"
-              required
-              placeholder="Spesifikasi Ringkas"
+              placeholder={excelSchema?.mapping.spesifikasi || 'Spesifikasi / Merk (opsional)'}
               value={newAsset.spesifikasi}
               onChange={(e) => setNewAsset({ ...newAsset, spesifikasi: e.target.value })}
               className="px-3 py-2 bg-white border border-slate-300 rounded"
             />
             <input
               type="text"
-              required
-              placeholder="NIBAR e-BMD"
+              placeholder={excelSchema?.mapping.nibar || 'NIBAR / Kode Barang (isi "-" jika kosong)'}
               value={newAsset.nibar}
               onChange={(e) => setNewAsset({ ...newAsset, nibar: e.target.value })}
               className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
             />
-            <select
-              value={newAsset.kategori}
-              onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
-              className="px-3 py-2 bg-white border border-slate-300 rounded"
-            >
-              {JENIS_FASILITAS_LIST.map((kat) => (
-                <option key={kat} value={kat}>
-                  {kat}
-                </option>
-              ))}
-            </select>
+            <div>
+              <input
+                type="text"
+                list="admin-kategori-options"
+                placeholder={excelSchema?.mapping.kategori || 'Kategori Aset'}
+                value={newAsset.kategori}
+                onChange={(e) => setNewAsset({ ...newAsset, kategori: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded"
+              />
+              <datalist id="admin-kategori-options">
+                {adminMergedCategoryOptions.map((kat) => (
+                  <option key={kat} value={kat} />
+                ))}
+              </datalist>
+            </div>
             <input
               type="number"
               min={1}
+              max={100000}
               required
-              placeholder="Jumlah Total"
+              placeholder={excelSchema?.mapping.jumlahTotal || 'Jumlah Total'}
               value={newAsset.jumlahTotal}
               onChange={(e) => setNewAsset({ ...newAsset, jumlahTotal: Math.max(1, Number(e.target.value || 1)) })}
               className="px-3 py-2 bg-white border border-slate-300 rounded font-mono"
             />
             <input
               type="text"
-              placeholder="Lokasi Penyimpanan"
+              placeholder={excelSchema?.mapping.lokasiPenyimpanan || 'Lokasi Penyimpanan'}
               value={newAsset.lokasiPenyimpanan}
               onChange={(e) => setNewAsset({ ...newAsset, lokasiPenyimpanan: e.target.value })}
               className="px-3 py-2 bg-white border border-slate-300 rounded"
@@ -1119,6 +1933,26 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               <option value="Baik">Kondisi: Baik</option>
               <option value="Kurang Baik">Kondisi: Kurang Baik</option>
             </select>
+            <select
+              value={newAsset.aksesPeminjaman}
+              onChange={(e) => setNewAsset({ ...newAsset, aksesPeminjaman: e.target.value as AssetBorrowScope })}
+              aria-label="Akses Peminjaman Aset"
+              className="px-3 py-2 bg-white border border-slate-300 rounded"
+            >
+              <option value="internal">Akses: Internal Instansi</option>
+              <option value="eksternal">Akses: Luar Instansi</option>
+              <option value="keduanya">Akses: Internal &amp; Luar Instansi</option>
+            </select>
+            {adminExtraManualCols.map((col) => (
+              <input
+                key={col}
+                type="text"
+                placeholder={`${col} (opsional)`}
+                value={newAdminCustomFields[col] || ''}
+                onChange={(e) => setNewAdminCustomFields((prev) => ({ ...prev, [col]: e.target.value }))}
+                className="px-3 py-2 bg-white border border-slate-300 rounded"
+              />
+            ))}
           </div>
           <div className="flex justify-end">
             <button
@@ -1130,6 +1964,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </form>
       </div>
+
+      <DeleteAssetConfirmModal
+        targets={adminDeleteTargets}
+        deleting={deletingAdminAssets}
+        onCancel={() => !deletingAdminAssets && setAdminDeleteTargets([])}
+        onConfirm={() => void handleConfirmAdminDeleteAssets()}
+      />
     </div>
   );
 };

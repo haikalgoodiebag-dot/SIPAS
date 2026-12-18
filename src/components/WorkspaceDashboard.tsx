@@ -23,6 +23,7 @@ import { BIDANG_OPTIONS, formatTanggalIndonesia, formatTanggalSingkat } from '..
 import {
   deleteLoanRequest,
   fetchActivityLogsForRequest,
+  fetchAssetExcelSchema,
   fetchAssets,
   fetchNotificationsForUser,
   fetchRequestsForUser,
@@ -33,6 +34,7 @@ import { seedInitialSipasData, seedSampleAssetsOnly } from '../services/seedData
 import type {
   ActivityLogEntry,
   AppNotification,
+  AssetExcelSchemaConfig,
   AssetItem,
   AuthUser,
   LoanRequest,
@@ -153,6 +155,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   const [section, setSection] = useState<MainSection>('requests');
   const [requests, setRequests] = useState<LoanRequest[]>([]);
   const [assets, setAssets] = useState<AssetItem[]>([]);
+  const [excelSchema, setExcelSchema] = useState<AssetExcelSchemaConfig | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [logsByRequest, setLogsByRequest] = useState<Record<string, ActivityLogEntry[]>>({});
   const [loading, setLoading] = useState(true);
@@ -193,14 +196,16 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
     setLoading(true);
     setError('');
     try {
-      const [reqList, assetList, notifList] = await Promise.all([
+      const [reqList, assetList, notifList, schemaCfg] = await Promise.all([
         fetchRequestsForUser(user),
         fetchAssets(),
         fetchNotificationsForUser(user),
+        fetchAssetExcelSchema(),
       ]);
       setRequests(reqList);
       setAssets(assetList);
       setNotifications(notifList);
+      setExcelSchema(schemaCfg);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data ruang kerja.');
     } finally {
@@ -799,6 +804,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           <AssetsCatalogView
             user={user}
             assets={assets}
+            excelSchema={excelSchema}
             onAssetsChanged={() => void fetchAllWorkspaceData()}
           />
         ) : section === 'reports' && canViewRequestsQueue ? (
@@ -810,6 +816,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           <AdminPanelView
             user={user}
             assets={assets}
+            excelSchema={excelSchema}
             onAssetsChanged={() => void fetchAllWorkspaceData()}
             onDemoReset={() => {
               setSelectedRequestId(null);
@@ -830,6 +837,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             <Formulir1View
               user={user}
               assets={assets}
+              excelSchema={excelSchema}
               requests={requests}
               onSaved={(created) => void handleRequestUpdated(created)}
               onCancelCreate={() => setCreatingNew(false)}
@@ -960,6 +968,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <Formulir1View
                 user={user}
                 assets={assets}
+                excelSchema={excelSchema}
                 requests={requests}
                 request={selectedRequest}
                 onSaved={(updated) => void handleRequestUpdated(updated)}
@@ -1104,6 +1113,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               <Formulir1View
                 user={user}
                 assets={assets}
+                excelSchema={excelSchema}
                 requests={requests}
                 onSaved={(created) => void handleRequestUpdated(created)}
                 onSeedSampleAssets={handleSeedSampleAssets}

@@ -27,6 +27,8 @@ export interface AuthUser extends PublicUserOption {
   trueRole?: UserRole;
 }
 
+export type AssetBorrowScope = 'internal' | 'eksternal' | 'keduanya';
+
 export interface AssetItem {
   id: string;
   nama: string;
@@ -37,6 +39,29 @@ export interface AssetItem {
   kategori: string;
   lokasiPenyimpanan: string;
   tersedia: boolean;
+  aksesPeminjaman?: AssetBorrowScope;
+  customFields?: Record<string, string>;
+}
+
+export interface AssetExcelColumnMapping {
+  nama: string;
+  spesifikasi: string;
+  nibar: string;
+  jumlahTotal: string;
+  kondisiDefault: string;
+  kategori: string;
+  lokasiPenyimpanan: string;
+  aksesPeminjaman: string;
+  tersedia: string;
+}
+
+export interface AssetExcelSchemaConfig {
+  fileName: string;
+  sheetName: string;
+  headerRowIndex: number;
+  columns: string[];
+  mapping: AssetExcelColumnMapping;
+  updatedAt?: string;
 }
 
 export type RequestStatus =

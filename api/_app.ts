@@ -2627,6 +2627,9 @@ app.post('/api/admin/assets', requireAuth, requireRole('admin'), (req, res) => {
   const kondisiDefault = req.body?.kondisiDefault === 'Kurang Baik' ? 'Kurang Baik' : 'Baik';
   const kategori = sanitizeText(req.body?.kategori, 100) || 'Fasilitas Kantor';
   const lokasiPenyimpanan = sanitizeText(req.body?.lokasiPenyimpanan, 200) || 'Gudang Umpeg';
+  const rawScope = req.body?.aksesPeminjaman;
+  const aksesPeminjaman =
+    rawScope === 'internal' || rawScope === 'eksternal' || rawScope === 'keduanya' ? rawScope : 'keduanya';
 
   if (!nama || !nibar) {
     res.status(400).json({ error: 'Nama aset dan NIBAR e-BMD wajib diisi.' });
@@ -2643,6 +2646,7 @@ app.post('/api/admin/assets', requireAuth, requireRole('admin'), (req, res) => {
     kategori,
     lokasiPenyimpanan,
     tersedia: req.body?.tersedia !== false,
+    aksesPeminjaman,
   };
   assets.push(created);
   res.status(201).json({ asset: created });
@@ -2664,8 +2668,25 @@ app.put('/api/admin/assets/:id', requireAuth, requireRole('admin'), (req, res) =
   if (typeof req.body?.kategori === 'string') target.kategori = sanitizeText(req.body.kategori, 100);
   if (typeof req.body?.lokasiPenyimpanan === 'string') target.lokasiPenyimpanan = sanitizeText(req.body.lokasiPenyimpanan, 200);
   if (typeof req.body?.tersedia === 'boolean') target.tersedia = req.body.tersedia;
+  if (
+    req.body?.aksesPeminjaman === 'internal' ||
+    req.body?.aksesPeminjaman === 'eksternal' ||
+    req.body?.aksesPeminjaman === 'keduanya'
+  ) {
+    target.aksesPeminjaman = req.body.aksesPeminjaman;
+  }
 
   res.json({ asset: target });
+});
+
+app.delete('/api/admin/assets/:id', requireAuth, requireRole('admin', 'pengurus_barang'), (req, res) => {
+  const idx = assets.findIndex((a) => a.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Aset tidak ditemukan.' });
+    return;
+  }
+  const [removed] = assets.splice(idx, 1);
+  res.json({ ok: true, deletedId: removed.id });
 });
 
 app.post('/api/admin/reset-demo', requireAuth, requireRole('admin'), (_req, res) => {

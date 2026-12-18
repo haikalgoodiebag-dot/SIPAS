@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Building2, CheckCircle2, FileText, Printer, Save, Search, Send, X } from 'lucide-react';
 import {
+  ASSET_BORROW_SCOPE_LABELS,
   EXTERNAL_FACILITY_PRESETS,
   formatTanggalIndonesia,
+  isAssetAllowedForApplicant,
+  normalizeAssetBorrowScope,
   PERNYATAAN_KOMITMEN_F1,
 } from '../constants/officialData';
 import { createLoanRequest, updateFormulir1 } from '../services/firestoreService';
 import { DEFAULT_SAMPLE_ASSETS } from '../services/seedData';
-import type { AssetItem, AuthUser, ExternalApplicantInfo, Formulir1Data, LoanRequest } from '../types';
+import type {
+  AssetExcelSchemaConfig,
+  AssetItem,
+  AuthUser,
+  ExternalApplicantInfo,
+  Formulir1Data,
+  LoanRequest,
+} from '../types';
 import { checkScheduleConflictFromLists } from '../utils/slaAndTte';
 import { FormPrintPreviewModal, PrintableFormulir1 } from './PrintableForms';
 import { SignaturePad } from './SignaturePad';
@@ -15,6 +25,7 @@ import { SignaturePad } from './SignaturePad';
 interface Formulir1ViewProps {
   user: AuthUser;
   assets: AssetItem[];
+  excelSchema?: AssetExcelSchemaConfig | null;
   requests: LoanRequest[];
   request?: LoanRequest | null;
   onSaved: (updated: LoanRequest) => void;
@@ -46,6 +57,7 @@ function defaultEndLocal(): string {
 export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   user,
   assets,
+  excelSchema,
   requests,
   request,
   onSaved,
@@ -111,20 +123,26 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
   const [assetSearch, setAssetSearch] = useState('');
   const [assetCategoryFilter, setAssetCategoryFilter] = useState('ALL');
 
+  const scopeFilteredAssets = useMemo(
+    () => selectableAssets.filter((a) => isAssetAllowedForApplicant(a.aksesPeminjaman, isExternalMode)),
+    [selectableAssets, isExternalMode]
+  );
+
   const assetCategories = useMemo(
-    () => Array.from(new Set(selectableAssets.map((a) => a.kategori).filter(Boolean))),
-    [selectableAssets]
+    () => Array.from(new Set(scopeFilteredAssets.map((a) => a.kategori).filter(Boolean))),
+    [scopeFilteredAssets]
   );
 
   const filteredSelectableAssets = useMemo(() => {
     const q = assetSearch.trim().toLowerCase();
-    return selectableAssets.filter((a) => {
+    return scopeFilteredAssets.filter((a) => {
       if (assetCategoryFilter !== 'ALL' && a.kategori !== assetCategoryFilter) return false;
       if (!q) return true;
-      const hay = `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan}`.toLowerCase();
+      const extraText = a.customFields ? Object.values(a.customFields).join(' ') : '';
+      const hay = `${a.nama} ${a.spesifikasi} ${a.nibar} ${a.kategori} ${a.lokasiPenyimpanan} ${extraText}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [selectableAssets, assetSearch, assetCategoryFilter]);
+  }, [scopeFilteredAssets, assetSearch, assetCategoryFilter]);
 
   const triggerPrint = (variant: 'filled' | 'blank') => {
     setPrintVariant(variant);
@@ -177,10 +195,11 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
     }
     const asset = selectableAssets.find((a) => a.id === assetId);
     if (!asset) return;
+    const displayNama = asset.spesifikasi ? `${asset.nama} (${asset.spesifikasi})` : asset.nama;
     setBarang((prev) => ({
       ...prev,
       assetId: asset.id,
-      namaSpesifikasiBarang: `${asset.nama} (${asset.spesifikasi})`,
+      namaSpesifikasiBarang: displayNama,
       nibarEbmd: asset.nibar,
       kondisi: asset.kondisiDefault,
       lokasiPenggunaan: prev.lokasiPenggunaan || asset.lokasiPenyimpanan,
@@ -700,7 +719,9 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                       Cari &amp; Pilih Fasilitas Aset BMD Resmi (atau isi manual pada kolom di bawah)
                     </label>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Menampilkan {filteredSelectableAssets.length} dari {selectableAssets.length} aset terdaftar.
+                      Menampilkan {filteredSelectableAssets.length} dari {scopeFilteredAssets.length} aset untuk jalur{' '}
+                      <strong>{isExternalMode ? 'Pemohon Luar Instansi' : 'Internal Instansi'}</strong>
+                      {excelSchema?.fileName ? ` (Sumber Excel: ${excelSchema.fileName})` : ''}.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -734,7 +755,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                       type="text"
                       value={assetSearch}
                       onChange={(e) => setAssetSearch(e.target.value)}
-                      placeholder="Cari nama barang, NIBAR, spesifikasi, atau lokasi..."
+                      placeholder="Cari nama barang, NIBAR/kode, spesifikasi, atau kolom Excel lainnya..."
                       aria-label="Cari aset BMD"
                       className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
                     />
@@ -756,7 +777,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                       aria-label="Filter kategori aset"
                       className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md"
                     >
-                      <option value="ALL">Semua Kategori ({selectableAssets.length})</option>
+                      <option value="ALL">Semua Kategori ({scopeFilteredAssets.length})</option>
                       {assetCategories.map((kat) => (
                         <option key={kat} value={kat}>
                           {kat}
@@ -767,7 +788,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                 </div>
 
                 {/* Interactive Search Results List */}
-                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-md bg-white divide-y divide-slate-100">
+                <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-md bg-white divide-y divide-slate-100">
                   {filteredSelectableAssets.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-500">
                       Tidak ada aset yang cocok dengan pencarian &ldquo;{assetSearch}&rdquo;. Anda dapat mengubah kata
@@ -776,6 +797,17 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                   ) : (
                     filteredSelectableAssets.map((a) => {
                       const isSelected = barang.assetId === a.id;
+                      const scope = normalizeAssetBorrowScope(a.aksesPeminjaman);
+                      const mappedVals = new Set(
+                        [a.nama, a.spesifikasi, a.nibar, a.kategori, a.lokasiPenyimpanan].map((v) =>
+                          String(v || '').trim().toLowerCase()
+                        )
+                      );
+                      const extraEntries = a.customFields
+                        ? Object.entries(a.customFields)
+                            .filter(([, val]) => val && !mappedVals.has(val.trim().toLowerCase()))
+                            .slice(0, 4)
+                        : [];
                       return (
                         <button
                           key={a.id}
@@ -796,16 +828,41 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
                                 {a.kategori}
                               </span>
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                  scope === 'internal'
+                                    ? 'bg-slate-100 text-slate-700'
+                                    : scope === 'eksternal'
+                                      ? 'bg-blue-50 text-blue-800'
+                                      : 'bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
+                                {ASSET_BORROW_SCOPE_LABELS[scope]}
+                              </span>
                               {isSelected && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0F294A] text-white">
                                   Dipilih
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-600 mt-0.5 truncate">{a.spesifikasi}</p>
+                            {a.spesifikasi && (
+                              <p className="text-[11px] text-slate-600 mt-0.5 truncate">{a.spesifikasi}</p>
+                            )}
                             <p className="text-[11px] font-mono text-slate-500 mt-0.5">
                               NIBAR {a.nibar} &middot; Lokasi: {a.lokasiPenyimpanan}
                             </p>
+                            {extraEntries.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 mt-1">
+                                {extraEntries.map(([k, v]) => (
+                                  <span
+                                    key={k}
+                                    className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600"
+                                  >
+                                    {k}: <strong className="font-medium text-slate-800">{v}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1 text-[11px]">
                             <span className="font-semibold text-slate-800 tabular-nums">
@@ -886,7 +943,7 @@ export const Formulir1View: React.FC<Formulir1ViewProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={50}
+                    max={10000}
                     required
                     disabled={!canEdit}
                     value={barang.jumlahUnit}

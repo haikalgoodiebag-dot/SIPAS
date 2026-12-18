@@ -314,3 +314,54 @@ export function formatTanggalSingkat(isoString?: string): string {
     timeZone: 'Asia/Makassar',
   }).format(date);
 }
+
+export const ASSET_BORROW_SCOPE_LABELS: Record<'internal' | 'eksternal' | 'keduanya', string> = {
+  internal: 'Internal Instansi',
+  eksternal: 'Luar Instansi',
+  keduanya: 'Internal & Luar Instansi',
+};
+
+export function normalizeAssetBorrowScope(raw: unknown): 'internal' | 'eksternal' | 'keduanya' {
+  if (typeof raw !== 'string') return 'keduanya';
+  const val = raw.trim().toLowerCase();
+  if (!val) return 'keduanya';
+  if (
+    val === 'keduanya' ||
+    val === 'semua' ||
+    val === 'all' ||
+    val === 'both' ||
+    (val.includes('internal') && (val.includes('luar') || val.includes('eksternal') || val.includes('umum')))
+  ) {
+    return 'keduanya';
+  }
+  if (
+    val === 'eksternal' ||
+    val === 'external' ||
+    val.includes('luar') ||
+    val.includes('eksternal') ||
+    val === 'umum' ||
+    val === 'publik' ||
+    val === 'masyarakat'
+  ) {
+    return 'eksternal';
+  }
+  if (
+    val === 'internal' ||
+    val.includes('internal') ||
+    val.includes('dalam') ||
+    val.includes('pegawai') ||
+    val.includes('dinas')
+  ) {
+    return 'internal';
+  }
+  return 'keduanya';
+}
+
+export function isAssetAllowedForApplicant(
+  scopeRaw: unknown,
+  isExternalApplicant: boolean
+): boolean {
+  const scope = normalizeAssetBorrowScope(scopeRaw);
+  if (scope === 'keduanya') return true;
+  return isExternalApplicant ? scope === 'eksternal' : scope === 'internal';
+}

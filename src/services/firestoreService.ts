@@ -25,6 +25,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   buildInstitutionalEmail,
   LEGACY_BIDANG_MAP,
+  normalizeAssetBorrowScope,
   normalizeLegacyBidang,
   normalizeLegacyJabatan,
   OFFICIAL_ROLE_DIRECTORY,
@@ -34,6 +35,9 @@ import { auth, db, getSecondaryAuth, googleProvider, handleFirestoreError, Opera
 import type {
   ActivityLogEntry,
   AppNotification,
+  AssetBorrowScope,
+  AssetExcelColumnMapping,
+  AssetExcelSchemaConfig,
   AssetItem,
   AuthUser,
   ExternalApplicantInfo,
@@ -74,6 +78,24 @@ function timestampToIso(val: unknown): string {
 function cleanText(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
   return val.trim().slice(0, maxLen);
+}
+
+function sanitizeCustomFields(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) return undefined;
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of entries) {
+    const key = k.trim().slice(0, 90);
+    if (!key) continue;
+    const strVal = v === null || v === undefined ? '' : String(v).trim().slice(0, 300);
+    if (!strVal) continue;
+    out[key] = strVal;
+    count++;
+    if (count >= 30) break;
+  }
+  return count > 0 ? out : undefined;
 }
 
 function mapUserDocToAuthUser(id: string, data: Record<string, unknown>): AuthUser {
@@ -632,11 +654,12 @@ export async function verifyTtePublic(params: {
 export async function fetchAssets(): Promise<AssetItem[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'assets'), where('tersedia', 'in', [true, false]), limit(100))
+      query(collection(db, 'assets'), where('tersedia', 'in', [true, false]), limit(2000))
     );
     return snap.docs
       .map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const customFields = sanitizeCustomFields(data.customFields);
         return {
           id: d.id,
           nama: String(data.nama || ''),
@@ -647,11 +670,80 @@ export async function fetchAssets(): Promise<AssetItem[]> {
           kategori: String(data.kategori || ''),
           lokasiPenyimpanan: String(data.lokasiPenyimpanan || ''),
           tersedia: data.tersedia !== false,
+          aksesPeminjaman: normalizeAssetBorrowScope(data.aksesPeminjaman),
+          ...(customFields ? { customFields } : {}),
         };
       })
       .sort((a, b) => a.id.localeCompare(b.id));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'assets');
+  }
+}
+
+export async function fetchAssetExcelSchema(): Promise<AssetExcelSchemaConfig | null> {
+  try {
+    const snap = await getDoc(doc(db, 'app_config', 'asset_excel_format'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    const columns = Array.isArray(data.columns)
+      ? data.columns.map((c) => String(c || '').trim().slice(0, 100)).filter(Boolean).slice(0, 30)
+      : [];
+    const rawMap = (data.mapping && typeof data.mapping === 'object' ? data.mapping : {}) as Record<string, unknown>;
+    const mapping: AssetExcelColumnMapping = {
+      nama: cleanText(rawMap.nama, 100),
+      spesifikasi: cleanText(rawMap.spesifikasi, 100),
+      nibar: cleanText(rawMap.nibar, 100),
+      jumlahTotal: cleanText(rawMap.jumlahTotal, 100),
+      kondisiDefault: cleanText(rawMap.kondisiDefault, 100),
+      kategori: cleanText(rawMap.kategori, 100),
+      lokasiPenyimpanan: cleanText(rawMap.lokasiPenyimpanan, 100),
+      aksesPeminjaman: cleanText(rawMap.aksesPeminjaman, 100),
+      tersedia: cleanText(rawMap.tersedia, 100),
+    };
+    return {
+      fileName: cleanText(data.fileName, 200) || 'format-excel-aset.xlsx',
+      sheetName: cleanText(data.sheetName, 120) || 'Sheet1',
+      headerRowIndex: Math.max(1, Number(data.headerRowIndex || 1)),
+      columns,
+      mapping,
+      updatedAt: timestampToIso(data.updatedAt),
+    };
+  } catch (err) {
+    console.warn('Gagal membaca konfigurasi format Excel aset:', err);
+    return null;
+  }
+}
+
+export async function saveAssetExcelSchema(
+  schema: Omit<AssetExcelSchemaConfig, 'updatedAt'>
+): Promise<void> {
+  const columns = schema.columns
+    .map((c) => c.trim().slice(0, 100))
+    .filter(Boolean)
+    .slice(0, 30);
+  const mapping: Record<string, string> = {};
+  for (const [k, v] of Object.entries(schema.mapping)) {
+    mapping[k] = typeof v === 'string' ? v.trim().slice(0, 100) : '';
+  }
+  try {
+    await setDoc(doc(db, 'app_config', 'asset_excel_format'), {
+      fileName: cleanText(schema.fileName, 200) || 'format-excel-aset.xlsx',
+      sheetName: cleanText(schema.sheetName, 120) || 'Sheet1',
+      headerRowIndex: Math.max(1, Math.min(100, Number(schema.headerRowIndex || 1))),
+      columns,
+      mapping,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'app_config/asset_excel_format');
+  }
+}
+
+export async function clearAssetExcelSchema(): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'app_config', 'asset_excel_format'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'app_config/asset_excel_format');
   }
 }
 
@@ -1914,16 +2006,24 @@ export async function updateUserAdmin(
 
 export async function createAssetAdmin(asset: Omit<AssetItem, 'id' | 'tersedia'>): Promise<void> {
   const assetId = `ast_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  const nama = cleanText(asset.nama, 200);
+  const nibar = cleanText(asset.nibar, 80) || '-';
+  if (nama.length < 2) {
+    throw new Error('Nama aset minimal 2 karakter.');
+  }
+  const cleanCustom = sanitizeCustomFields(asset.customFields);
   try {
     await setDoc(doc(db, 'assets', assetId), {
-      nama: cleanText(asset.nama, 200),
+      nama,
       spesifikasi: cleanText(asset.spesifikasi, 300),
-      nibar: cleanText(asset.nibar, 80),
-      jumlahTotal: Math.max(1, Math.min(100, Number(asset.jumlahTotal || 1))),
+      nibar,
+      jumlahTotal: Math.max(1, Math.min(100000, Number(asset.jumlahTotal || 1))),
       kondisiDefault: asset.kondisiDefault === 'Kurang Baik' ? 'Kurang Baik' : 'Baik',
       kategori: cleanText(asset.kategori, 100) || 'Fasilitas lainnya',
       lokasiPenyimpanan: cleanText(asset.lokasiPenyimpanan, 200) || 'Gedung Depo Arsip',
       tersedia: true,
+      aksesPeminjaman: normalizeAssetBorrowScope(asset.aksesPeminjaman),
+      ...(cleanCustom ? { customFields: cleanCustom } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1940,6 +2040,201 @@ export async function toggleAssetAvailabilityAdmin(asset: AssetItem): Promise<vo
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `assets/${asset.id}`);
+  }
+}
+
+export async function updateAssetAccessScopeAdmin(
+  assetId: string,
+  aksesPeminjaman: AssetBorrowScope
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'assets', assetId), {
+      aksesPeminjaman: normalizeAssetBorrowScope(aksesPeminjaman),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `assets/${assetId}`);
+  }
+}
+
+export async function deleteAssetAdmin(assetId: string): Promise<void> {
+  if (!assetId) return;
+  try {
+    await deleteDoc(doc(db, 'assets', assetId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `assets/${assetId}`);
+  }
+}
+
+export async function deleteAssetsBatchAdmin(assetIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(assetIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+  try {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'assets', id));
+      }
+      await batch.commit();
+    }
+    return uniqueIds.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'assets');
+  }
+}
+
+export async function importAssetsExcelBatchAdmin(
+  rows: Array<Omit<AssetItem, 'id'>>,
+  existingAssets: AssetItem[],
+  mode: 'replace_all' | 'upsert' | 'skip_duplicates' = 'upsert'
+): Promise<{ created: number; updated: number; skipped: number; deleted: number }> {
+  if (rows.length === 0) {
+    return { created: 0, updated: 0, skipped: 0, deleted: 0 };
+  }
+
+  type PendingOp =
+    | { type: 'create'; id: string; payload: Record<string, unknown> }
+    | { type: 'update'; id: string; payload: Record<string, unknown> }
+    | { type: 'delete'; id: string };
+
+  const ops: PendingOp[] = [];
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let deleted = 0;
+
+  if (mode === 'replace_all') {
+    for (const oldAsset of existingAssets) {
+      ops.push({ type: 'delete', id: oldAsset.id });
+      deleted++;
+    }
+  }
+
+  const byNibar = new Map<string, AssetItem>();
+  const byName = new Map<string, AssetItem>();
+  if (mode !== 'replace_all') {
+    for (const asset of existingAssets) {
+      const nibKey = asset.nibar.trim().toLowerCase();
+      if (nibKey && nibKey !== '-' && nibKey !== '--' && nibKey !== 'non-nibar') {
+        byNibar.set(nibKey, asset);
+      }
+      const nameKey = asset.nama.trim().toLowerCase();
+      if (nameKey) {
+        byName.set(nameKey, asset);
+      }
+    }
+  }
+
+  for (const raw of rows) {
+    const nama = cleanText(raw.nama, 200);
+    if (nama.length < 2) {
+      skipped++;
+      continue;
+    }
+    const nibar = cleanText(raw.nibar, 80) || '-';
+    const spesifikasi = cleanText(raw.spesifikasi, 300);
+    const jumlahTotal = Math.max(1, Math.min(100000, Math.round(Number(raw.jumlahTotal || 1))));
+    const kondisiDefault: 'Baik' | 'Kurang Baik' = raw.kondisiDefault === 'Kurang Baik' ? 'Kurang Baik' : 'Baik';
+    const kategori = cleanText(raw.kategori, 100) || 'Aset BMD';
+    const lokasiPenyimpanan = cleanText(raw.lokasiPenyimpanan, 200) || 'Gedung Depo Arsip';
+    const tersedia = raw.tersedia !== false;
+    const aksesPeminjaman = normalizeAssetBorrowScope(raw.aksesPeminjaman);
+    const cleanCustom = sanitizeCustomFields(raw.customFields);
+
+    const nibKey = nibar.toLowerCase();
+    const nameKey = nama.toLowerCase();
+    const match =
+      mode === 'replace_all'
+        ? undefined
+        : (nibKey !== '-' && nibKey !== '--' && nibKey !== 'non-nibar' ? byNibar.get(nibKey) : undefined) ||
+          byName.get(nameKey);
+
+    if (match) {
+      if (mode === 'skip_duplicates') {
+        skipped++;
+        continue;
+      }
+      ops.push({
+        type: 'update',
+        id: match.id,
+        payload: {
+          nama,
+          spesifikasi,
+          nibar,
+          jumlahTotal,
+          kondisiDefault,
+          kategori,
+          lokasiPenyimpanan,
+          tersedia,
+          aksesPeminjaman,
+          ...(cleanCustom ? { customFields: cleanCustom } : {}),
+          updatedAt: serverTimestamp(),
+        },
+      });
+      updated++;
+    } else {
+      const newId = `ast_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+      const newItem: AssetItem = {
+        id: newId,
+        nama,
+        spesifikasi,
+        nibar,
+        jumlahTotal,
+        kondisiDefault,
+        kategori,
+        lokasiPenyimpanan,
+        tersedia,
+        aksesPeminjaman,
+        ...(cleanCustom ? { customFields: cleanCustom } : {}),
+      };
+      if (mode !== 'replace_all') {
+        if (nibKey !== '-' && nibKey !== '--' && nibKey !== 'non-nibar') byNibar.set(nibKey, newItem);
+        byName.set(nameKey, newItem);
+      }
+      ops.push({
+        type: 'create',
+        id: newId,
+        payload: {
+          nama,
+          spesifikasi,
+          nibar,
+          jumlahTotal,
+          kondisiDefault,
+          kategori,
+          lokasiPenyimpanan,
+          tersedia,
+          aksesPeminjaman,
+          ...(cleanCustom ? { customFields: cleanCustom } : {}),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+      created++;
+    }
+  }
+
+  try {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const ref = doc(db, 'assets', op.id);
+        if (op.type === 'create') {
+          batch.set(ref, op.payload);
+        } else if (op.type === 'update') {
+          batch.update(ref, op.payload);
+        } else {
+          batch.delete(ref);
+        }
+      }
+      await batch.commit();
+    }
+    return { created, updated, skipped, deleted };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'assets');
   }
 }
 
